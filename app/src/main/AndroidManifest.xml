@@ -5,6 +5,7 @@
      INTERNET      - only for optional Cloud AI (Gemini, OFF by default, M4). Nothing else goes online.
      FOREGROUND_SERVICE(_MICROPHONE), POST_NOTIFICATIONS - only for the optional "Sonu" wake word (M5, OFF by default).
      PACKAGE_USAGE_STATS - Recent apps panel (M7); YOU allow "Usage access" in Android settings.
+     (M9 screen awareness uses an Accessibility service YOU enable in Android settings; no extra permission.)
      READ_CONTACTS - asked only when you say "call <name>" / "message <name>" (M8). Never uploaded.
      <queries> lets ULTRON list launcher apps and find speech / text-to-speech services. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -54,6 +55,20 @@
             android:name=".wake.WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- M9 screen awareness: works only after YOU enable it in Accessibility; reads only when you press the shortcut. -->
+        <service
+            android:name=".screen.ScreenReaderService"
+            android:exported="true"
+            android:label="ULTRON screen reader"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/screen_reader" />
+        </service>
 
         <!-- M7 Alerts panel: works only after YOU allow Notification access. Kept in memory; OTPs/banking hidden. -->
         <service

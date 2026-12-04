@@ -24,6 +24,9 @@ sealed interface Command {
     data object ListMemories : Command
     data class Forget(val about: String) : Command
     data object ForgetAll : Command
+    /** M9: tell what ULTRON read from the screen (only after you pressed the accessibility shortcut). */
+    data class ReadScreen(val full: Boolean = false) : Command
+    data object ForgetScreen : Command
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }

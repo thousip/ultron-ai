@@ -21,6 +21,8 @@ import com.ultron.app.cloud.GeminiRequest
 import com.ultron.app.cloud.SecretStore
 import com.ultron.app.memory.MemoryRules
 import com.ultron.app.panels.NotifListener
+import com.ultron.app.screen.ScreenReaderService
+import com.ultron.app.screen.ScreenRules
 import com.ultron.app.panels.PanelSource
 import com.ultron.app.panels.TaskItem
 import com.ultron.app.panels.TaskStore
@@ -68,6 +70,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var moodJob: Job? = null
+    private var screenForgetJob: Job? = null
     private var toonResult: android.graphics.Bitmap? = null
 
     private val speechOut = SpeechOutput(app) { speaking ->
@@ -103,6 +106,19 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         refreshMemories()
+        viewModelScope.launch { ScreenReaderService.enabled.collect { e -> _ui.update { it.copy(screenEnabled = e) } } }
+        // You pressed the accessibility shortcut in another app: say what was read (offline), and forget it after 5 minutes.
+        viewModelScope.launch {
+            ScreenReaderService.snapshot.collect { snap ->
+                _ui.update { it.copy(screenReadAt = snap?.time ?: 0) }
+                screenForgetJob?.cancel()
+                if (snap != null && System.currentTimeMillis() - snap.time < 10_000) {
+                    val te = _ui.value.lang == VoiceLang.TELUGU
+                    respond(ScreenRules.describe(snap, te), te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+                }
+                if (snap != null) screenForgetJob = viewModelScope.launch { delay(ScreenRules.FRESH_MS); ScreenReaderService.snapshot.value = null }
+            }
+        }
         viewModelScope.launch { NotifListener.items.collect { n -> _ui.update { it.copy(notifs = n) } } }
         viewModelScope.launch { NotifListener.connected.collect { refreshPanels() } }
         // Restart the wake word at app start if you left it on (allowed: ULTRON is on screen now).
@@ -440,6 +456,10 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun openNotificationAccess() { if (!panels.openNotificationAccess()) showMessage("Couldn't open Android settings.") }
     fun openUsageAccess() { if (!panels.openUsageAccess()) showMessage("Couldn't open Android settings.") }
+    fun openAccessibilitySettings() {
+        if (!panels.openAccessibility()) showMessage("Couldn't open Accessibility settings.")
+    }
+    fun forgetScreen() { ScreenReaderService.snapshot.value = null; showMessage("Forgot what was read from the screen.") }
     fun openAppInfo() { if (!panels.openAppInfo()) showMessage("Couldn't open App info.") }
 
     // ---------- M3 phone actions ----------

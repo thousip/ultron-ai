@@ -10,6 +10,7 @@ object CommandRouter {
         val t = normalise(raw)
         if (t.isEmpty()) return null
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
+        screen(t)?.let { return it }   // before memory: "forget what you read" is about the screen
         memory(t)?.let { return if (it is Command.Remember && SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
 
@@ -59,6 +60,15 @@ object CommandRouter {
         Regex("^(?:remember|don't forget|note|make a note)(?: that)?\\s*[:,]?\\s+(.{3,})$").find(t)?.let { return Command.Remember(it.groupValues[1].trim()) }
         Regex("^(.{3,}?)\\s*(?:అని)?\\s*(?:గుర్తుంచుకో|గుర్తు పెట్టుకో|గుర్తుపెట్టుకో)$").find(t)?.let { return Command.Remember(it.groupValues[1].trim()) }
         return null
+    }
+
+    // ---------- screen awareness (M9) ----------
+    private fun screen(t: String): Command? = when {
+        has(t, "forget the screen", "forget my screen", "forget what you read", "clear the screen read") -> Command.ForgetScreen
+        has(t, "read all of it", "read the whole screen", "read everything on my screen") -> Command.ReadScreen(full = true)
+        has(t, "what's on my screen", "whats on my screen", "what is on my screen", "read my screen", "read the screen", "what do you see on my screen",
+            "స్క్రీన్ మీద ఏముంది", "స్క్రీన్‌పై ఏముంది", "స్క్రీన్ చదువు") -> Command.ReadScreen()
+        else -> null
     }
 
     // ---------- torch ----------

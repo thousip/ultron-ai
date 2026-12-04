@@ -55,6 +55,8 @@ class PanelSource(private val ctx: Context) {
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
     )
 
+    fun openAccessibility() = open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+
     fun openUsageAccess() = open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
 
     /** App info page: where Android 13+ shows "Allow restricted settings" for apps installed from an APK. */

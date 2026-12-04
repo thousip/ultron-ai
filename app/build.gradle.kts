@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.9.$ciRunNumber"   // 0.9 = M8 call + message assistance
+        versionName = "0.10.$ciRunNumber"  // 0.10 = M9 consent-based screen awareness
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
         // Vosk ships native code; keep only 64-bit ARM (the target OPPO phone; almost all phones since 2019) to keep the APK small.
         ndk { abiFilters += listOf("arm64-v8a") }

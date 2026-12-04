@@ -64,6 +64,9 @@ fun SettingsScreen(
     onDownloadWake: () -> Unit,
     onDeleteWake: () -> Unit,
     onOpenMemory: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onForgetScreen: () -> Unit,
     onClose: () -> Unit,
 ) {
     var askWakeDownload by remember { mutableStateOf(false) }
@@ -156,6 +159,16 @@ fun SettingsScreen(
             label = { Text("Model name") }, modifier = Modifier.fillMaxWidth(),
         )
         if (modelText != ui.geminiModel) Chip("Save model", false) { onGeminiModel(modelText) }
+
+        Section("Screen awareness · optional")
+        Info("OFF by default. When you turn on \"ULTRON screen reader\" in Android Accessibility, ULTRON reads the screen ONLY when you press " +
+            "the accessibility button/shortcut in the app you want read — once, never in the background. Passwords, banking/payment apps and " +
+            "OTPs are skipped. What it reads stays in memory for 5 minutes and is never sent to Cloud AI.")
+        Info(if (ui.screenEnabled) "Status: enabled. Press the accessibility shortcut in any app to share that screen." else "Status: off.")
+        Item(if (ui.screenEnabled) "Open Accessibility settings (turn off here)" else "Turn on in Accessibility settings", onClick = onOpenAccessibility)
+        if (!ui.screenEnabled) Info("If Android says \"Restricted setting\": tap below → ⋮ (top right) → \"Allow restricted settings\", then try again.")
+        if (!ui.screenEnabled) Item("Open App info", onClick = onOpenAppInfo)
+        if (ui.screenReadAt > 0) Chip("Forget what was read", false) { onForgetScreen() }
 
         Section("Memory")
         Item("View and edit memories (${ui.memories.size})", onClick = onOpenMemory)

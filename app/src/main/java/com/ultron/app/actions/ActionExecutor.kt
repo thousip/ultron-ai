@@ -29,6 +29,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.ultron.app.memory.MemoryRules
+import com.ultron.app.screen.ScreenReaderService
+import com.ultron.app.screen.ScreenRules
 import com.ultron.app.memory.MemoryStore
 import java.util.Calendar
 import kotlin.math.roundToInt
@@ -75,6 +77,8 @@ class ActionExecutor(private val ctx: Context) {
             Command.ListMemories -> listMemories(te)
             is Command.Forget -> forget(c.about, te)
             Command.ForgetAll -> forgetAll(te)
+            is Command.ReadScreen -> readScreen(c.full, te)
+            Command.ForgetScreen -> { ScreenReaderService.snapshot.value = null; ok(s(te, "Done. I forgot what I read from your screen.", "స్క్రీన్ నుండి చదివినది మర్చిపోయాను.")) }
             is Command.Blocked -> fail(blockedMessage(te))
         }
     } catch (e: Exception) {
@@ -298,6 +302,18 @@ class ActionExecutor(private val ctx: Context) {
         return if (start(Intent.createChooser(send, "Share ULTRON's answer"))) {
             ActionResult(true, false, s(te, "Opened the share menu. You choose where it goes.", "షేర్ మెనూ తెరిచాను. ఎక్కడికి పంపాలో నువ్వే ఎంచుకో."))
         } else fail(s(te, "I couldn't open the share menu.", "షేర్ మెనూ తెరవలేకపోయాను."))
+    }
+
+    // ---------- screen awareness (M9) ----------
+    private fun readScreen(full: Boolean, te: Boolean): ActionResult {
+        if (!ScreenReaderService.enabled.value) return fail(s(te,
+            "Screen reading is off. In Settings → Screen awareness, open Accessibility and turn on \"ULTRON screen reader\". It reads only when you press its shortcut.",
+            "స్క్రీన్ చదవడం ఆఫ్‌లో ఉంది. Settings → Screen awareness లో ఆన్ చేయి."))
+        val snap = ScreenReaderService.snapshot.value
+        if (!ScreenRules.fresh(snap, System.currentTimeMillis())) return fail(s(te,
+            "Open the app you want me to read, then press the accessibility shortcut. I only read when you do that.",
+            "చదవాల్సిన యాప్ తెరిచి, యాక్సెసిబిలిటీ షార్ట్‌కట్ నొక్కు."))
+        return ok(ScreenRules.describe(snap!!, te, full))
     }
 
     // ---------- memory (M6): verified by reading the file back ----------

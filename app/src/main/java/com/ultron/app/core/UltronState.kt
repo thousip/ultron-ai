@@ -97,6 +97,9 @@ data class UiState(
     val nextAlarm: String? = null,
     val progress: String? = null,                                  // what ULTRON is doing right now
     val lastAction: com.ultron.app.actions.ActionResult? = null,   // honest result of the last action
+    // M9 screen awareness (consent-based)
+    val screenEnabled: Boolean = false,
+    val screenReadAt: Long = 0,           // when ULTRON last read the screen (0 = nothing held)
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),

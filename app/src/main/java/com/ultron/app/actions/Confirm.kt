@@ -54,6 +54,8 @@ object Confirm {
         is Command.Remember -> "Saving to memory…"
         Command.ListMemories -> "Reading memory…"
         is Command.Forget, Command.ForgetAll -> "Deleting memories…"
+        is Command.ReadScreen -> "Reading what you shared from the screen…"
+        Command.ForgetScreen -> "Forgetting the screen…"
         is Command.Blocked -> "Blocked"
     }
 }

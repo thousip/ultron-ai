@@ -17,6 +17,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,7 +137,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
         )
 
-        TopBar(ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, Modifier.align(Alignment.TopCenter))
+        TopBar(ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, ui.screenReadAt > 0, Modifier.align(Alignment.TopCenter))
 
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
@@ -195,6 +197,9 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onDownloadWake = { vm.downloadWakeModel() },
                 onDeleteWake = { vm.deleteWakeModel() },
                 onOpenMemory = { memoryOpen = true },
+                onOpenAccessibility = { vm.openAccessibilitySettings() },
+                onOpenAppInfo = { vm.openAppInfo() },
+                onForgetScreen = { vm.forgetScreen() },
                 onClose = { vm.openSettings(false) },
             )
         }
@@ -307,21 +312,28 @@ private fun PanelColumn(ids: List<PanelId>, ui: UiState, onOpen: (PanelId) -> Un
 }
 
 @Composable
-private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, wake: Boolean, modifier: Modifier = Modifier) {
+private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, wake: Boolean, screenHeld: Boolean, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("ULTRON", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 6.sp)
-        Spacer(Modifier.weight(1f))
-        Chip(stateLabel, UltronColors.Red)
-        Spacer(Modifier.width(8.dp))
-        // Truthful privacy label: changes if online speech recognition is switched on.
-        if (onlineSpeech) Chip("● Online speech", Color(0xFFFFB300)) else Chip("● On-device", Color(0xFF4CAF50))
-        // Truthful cloud label (decision D4): visible whenever Gemini may be used.
-        if (cloudAi) { Spacer(Modifier.width(6.dp)); Chip("☁ Cloud AI", Color(0xFFFFB300)) }
-        // Wake word listening (on-device). Android also shows its own mic indicator.
-        if (wake) { Spacer(Modifier.width(6.dp)); Chip("👂 Sonu", UltronColors.Red) }
+        Spacer(Modifier.width(12.dp))
+        // Chips scroll sideways if many indicators are on, so none is ever hidden off-screen.
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true), verticalAlignment = Alignment.CenterVertically) {
+                Chip(stateLabel, UltronColors.Red)
+                Spacer(Modifier.width(8.dp))
+                // Truthful privacy label: changes if online speech recognition is switched on.
+                if (onlineSpeech) Chip("● Online speech", Color(0xFFFFB300)) else Chip("● On-device", Color(0xFF4CAF50))
+                // Truthful cloud label (decision D4): visible whenever Gemini may be used.
+                if (cloudAi) { Spacer(Modifier.width(6.dp)); Chip("☁ Cloud AI", Color(0xFFFFB300)) }
+                // Wake word listening (on-device). Android also shows its own mic indicator.
+                if (wake) { Spacer(Modifier.width(6.dp)); Chip("👂 Sonu", UltronColors.Red) }
+                // ULTRON is holding text it read from your screen (cleared after 5 min or "forget the screen").
+                if (screenHeld) { Spacer(Modifier.width(6.dp)); Chip("👁 Screen", Color(0xFFFFB300)) }
+            }
+        }
     }
 }
 
