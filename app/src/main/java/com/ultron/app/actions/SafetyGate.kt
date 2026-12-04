@@ -13,6 +13,12 @@ object SafetyGate {
         is Command.Alarm, is Command.Call, is Command.Message, is Command.Forget, Command.ForgetAll -> Level.CONFIRM
         is Command.Remember -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.SAFE
         is Command.Search -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
+        is Command.Tap -> if (isBlockedRequest(c.label)) Level.BLOCKED else Level.SAFE
+        is Command.TypeText -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.CONFIRM
+        is Command.RoutineSave -> if (isBlockedRequest(c.steps) || isSensitiveText(c.steps)) Level.BLOCKED else Level.SAFE
+        is Command.RoutineDelete -> Level.CONFIRM
+        // A chain is as strict as its strictest step.
+        is Command.Chain -> c.steps.map { level(it) }.maxByOrNull { it.ordinal } ?: Level.SAFE
         else -> Level.SAFE
     }
 

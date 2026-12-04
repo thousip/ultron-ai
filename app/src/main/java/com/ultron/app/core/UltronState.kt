@@ -91,6 +91,12 @@ data class UiState(
     val wakeEnabled: Boolean = false,
     val wakeRunning: Boolean = false,
     val wakeScreenOnly: Boolean = true,
+    val wakeAck: Boolean = true,
+    // Features 02/03
+    val handsFree: Boolean = false,
+    val phoneControl: Boolean = false,
+    val chainRunning: Boolean = false,
+    val onlineFirst: Boolean = true,
     val wakeSensitivity: com.ultron.app.wake.WakeWord.Sensitivity = com.ultron.app.wake.WakeWord.Sensitivity.NORMAL,
     val wakeModelReady: Boolean = false,
     val wakeDownload: Int = -1,          // -1 = not downloading, else 0..100

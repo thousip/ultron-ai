@@ -57,4 +57,20 @@ class Prefs(context: Context) {
     var wakeSensitivity: String
         get() = p.getString("wake_sensitivity", "NORMAL") ?: "NORMAL"
         set(v) = p.edit().putString("wake_sensitivity", v).apply()
+    /** Feature 03: voice phone control through the Accessibility service. OFF by default. */
+    var phoneControl: Boolean
+        get() = p.getBoolean("phone_control", false)
+        set(v) = p.edit().putBoolean("phone_control", v).apply()
+    /** Feature 02: after each spoken reply, listen again (until you say stop). OFF by default. */
+    var handsFree: Boolean
+        get() = p.getBoolean("hands_free", false)
+        set(v) = p.edit().putBoolean("hands_free", v).apply()
+    /** Feature 01: say "Yes?" when the wake word is heard. ON by default. */
+    var wakeAck: Boolean
+        get() = p.getBoolean("wake_ack", true)
+        set(v) = p.edit().putBoolean("wake_ack", v).apply()
+    /** Requirement 4: when Cloud AI is ON and online, ask it first for conversation; offline brain otherwise. */
+    var onlineFirst: Boolean
+        get() = p.getBoolean("online_first", true)
+        set(v) = p.edit().putBoolean("online_first", v).apply()
 }

@@ -22,6 +22,7 @@ class ScreenReaderService : AccessibilityService() {
 
     override fun onServiceConnected() {
         enabled.value = true
+        instance = this
         if (Build.VERSION.SDK_INT >= 26) {
             serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON }
             buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
@@ -56,20 +57,101 @@ class ScreenReaderService : AccessibilityService() {
         for (i in 0 until n.childCount) collect(n.getChild(i), out, depth + 1)
     }
 
+    // ---------- Feature 03: voice phone control (only when YOU ask, and only if "Voice phone control" is ON) ----------
+
+    /** Package of the app on screen now (read only when a command needs it). */
+    fun foreground(): Pair<String, String> {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+        return pkg to label
+    }
+
+    fun global(op: com.ultron.app.actions.NavOp): Boolean {
+        val a = when (op) {
+            com.ultron.app.actions.NavOp.BACK -> GLOBAL_ACTION_BACK
+            com.ultron.app.actions.NavOp.HOME -> GLOBAL_ACTION_HOME
+            com.ultron.app.actions.NavOp.RECENTS -> GLOBAL_ACTION_RECENTS
+            com.ultron.app.actions.NavOp.NOTIFICATIONS -> GLOBAL_ACTION_NOTIFICATIONS
+            com.ultron.app.actions.NavOp.QUICK_SETTINGS -> GLOBAL_ACTION_QUICK_SETTINGS
+            com.ultron.app.actions.NavOp.LOCK -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_LOCK_SCREEN else return false
+            com.ultron.app.actions.NavOp.SCREENSHOT -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_TAKE_SCREENSHOT else return false
+            com.ultron.app.actions.NavOp.SCROLL_DOWN, com.ultron.app.actions.NavOp.SCROLL_UP -> return scroll(op == com.ultron.app.actions.NavOp.SCROLL_DOWN)
+        }
+        return performGlobalAction(a)
+    }
+
+    private fun walk(n: AccessibilityNodeInfo?, depth: Int, visit: (AccessibilityNodeInfo) -> Unit) {
+        if (n == null || depth > 40) return
+        visit(n)
+        for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1, visit)
+    }
+
+    private fun labelOf(n: AccessibilityNodeInfo): String? =
+        (n.text?.toString()?.takeIf { it.isNotBlank() } ?: n.contentDescription?.toString()?.takeIf { it.isNotBlank() })?.trim()
+
+    private fun clickableSelfOrParent(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var c: AccessibilityNodeInfo? = n
+        var k = 0
+        while (c != null && k < 6) { if (c.isClickable && c.isEnabled) return c; c = c.parent; k++ }
+        return null
+    }
+
+    /** Labels on screen (visible, non-password), with whether they can be tapped. */
+    fun items(): List<AutomationRules.Item> {
+        val out = mutableListOf<AutomationRules.Item>()
+        walk(rootInActiveWindow, 0) { n ->
+            if (n.isVisibleToUser && !n.isPassword) labelOf(n)?.let { out += AutomationRules.Item(it.take(60), clickableSelfOrParent(n) != null, n.isEditable) }
+        }
+        return out
+    }
+
+    /** Taps the best-matching label. Returns the label tapped, or null. */
+    fun tap(said: String): String? {
+        val nodes = mutableListOf<Pair<AccessibilityNodeInfo, AutomationRules.Item>>()
+        walk(rootInActiveWindow, 0) { n ->
+            if (n.isVisibleToUser && !n.isPassword) labelOf(n)?.let { nodes += n to AutomationRules.Item(it.take(60), clickableSelfOrParent(n) != null) }
+        }
+        val best = AutomationRules.pick(said, nodes.map { it.second }) ?: return null
+        val node = nodes.first { it.second === best }.first
+        val target = clickableSelfOrParent(node) ?: return null
+        return if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) best.label else null
+    }
+
+    /** Types into the focused field. Never into password fields. Returns true only if the field now shows the text. */
+    fun type(text: String): String? {
+        val f = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return "no text field is selected. Tap the field first, then ask again"
+        if (f.isPassword) return "that is a password field, and I never type into those"
+        if (!f.isEditable) return "the selected item isn't a text field"
+        val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "the app didn't accept the text"
+        f.refresh()
+        return if (f.text?.toString()?.contains(text) == true) null else "I typed it but couldn't confirm it appeared"
+    }
+
+    private fun scroll(forward: Boolean): Boolean {
+        var target: AccessibilityNodeInfo? = null
+        walk(rootInActiveWindow, 0) { n -> if (target == null && n.isScrollable && n.isVisibleToUser) target = n }
+        val t = target ?: return false
+        return t.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* no background reading */ }
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
         enabled.value = false
+        if (instance === this) instance = null
         if (Build.VERSION.SDK_INT >= 26) buttonCallback?.let { accessibilityButtonController.unregisterAccessibilityButtonCallback(it) }
         return super.onUnbind(intent)
     }
 
-    override fun onDestroy() { enabled.value = false; super.onDestroy() }
+    override fun onDestroy() { enabled.value = false; if (instance === this) instance = null; super.onDestroy() }
 
     companion object {
         const val EXTRA_SCREEN = "screen_read"
         val enabled = MutableStateFlow(false)
+        /** The running service, for voice phone control. Null when you haven't enabled it. */
+        @Volatile var instance: ScreenReaderService? = null
         /** The single latest read. Cleared by "forget the screen" or after 5 minutes of use. */
         val snapshot = MutableStateFlow<ScreenSnapshot?>(null)
     }

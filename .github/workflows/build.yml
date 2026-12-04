@@ -52,11 +52,10 @@ jobs:
           ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
-      # Static analysis: Android lint. Report-only for now (pre-existing findings are being reviewed);
-      # the report is uploaded and its error/warning counts are shown in the build summary.
-      - name: Android lint (report)
+      # Static analysis: Android lint. A lint ERROR fails the build (quality gate); warnings are reported.
+      # The report is uploaded and its error/warning counts are shown in the build summary.
+      - name: Android lint
         id: lint
-        continue-on-error: true
         env:
           ULTRON_KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
           ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}

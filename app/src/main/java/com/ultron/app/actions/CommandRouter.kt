@@ -9,11 +9,21 @@ object CommandRouter {
     fun parse(raw: String): Command? {
         val t = normalise(raw)
         if (t.isEmpty()) return null
+        FeatureRouter.control(t)?.let { return it }
+        FeatureRouter.routines(t)?.let { return it }
+        if (t.contains("then") || t.contains("after that") || t.contains("తర్వాత")) FeatureRouter.chain(t) { parseOne(it) }?.let { return it }
+        return parseOne(t)
+    }
+
+    /** One command from normalised text (no chains). */
+    private fun parseOne(t: String): Command? {
+        if (t.isEmpty()) return null
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
         screen(t)?.let { return it }   // before memory: "forget what you read" is about the screen
         memory(t)?.let { return if (it is Command.Remember && SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
 
+        FeatureRouter.nav(t)?.let { return it }   // "tap Wi-Fi" is a tap, not "open Wi-Fi settings"
         torch(t)?.let { return it }
         volume(t)?.let { return it }
         timer(t)?.let { return it }

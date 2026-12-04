@@ -141,7 +141,11 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
         )
 
-        TopBar(ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, ui.screenReadAt > 0, Modifier.align(Alignment.TopCenter))
+        TopBar(
+            ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, ui.screenReadAt > 0, Modifier.align(Alignment.TopCenter),
+            showStop = ui.listening || ui.speaking || ui.chainRunning || ui.wakeRunning || ui.handsFree || ui.phoneControl || ui.cloudBusy,
+            onStop = { vm.emergencyStop() },
+        )
 
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
@@ -326,7 +330,10 @@ private fun PanelColumn(ids: List<PanelId>, ui: UiState, onOpen: (PanelId) -> Un
 }
 
 @Composable
-private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, wake: Boolean, screenHeld: Boolean, modifier: Modifier = Modifier) {
+private fun TopBar(
+    stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, wake: Boolean, screenHeld: Boolean, modifier: Modifier = Modifier,
+    showStop: Boolean = false, onStop: () -> Unit = {},
+) {
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -346,6 +353,15 @@ private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, 
                 if (wake) { Spacer(Modifier.width(6.dp)); Chip("👂 Sonu", UltronColors.Red) }
                 // ULTRON is holding text it read from your screen (cleared after 5 min or "forget the screen").
                 if (screenHeld) { Spacer(Modifier.width(6.dp)); Chip("👁 Screen", Color(0xFFFFB300)) }
+                // Emergency stop: one tap stops speaking, listening, steps, wake word, phone control and hands-free.
+                if (showStop) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "⏹ STOP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(UltronColors.Red).clickable(onClick = onStop)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }

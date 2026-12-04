@@ -32,6 +32,11 @@ object Confirm {
             "Matching memories are deleted from this phone. This can't be undone."
         Command.ForgetAll -> (if (te) "నా జ్ఞాపకాలన్నీ తొలగించనా" else "Delete ALL my memories") to
             "Everything you asked ULTRON to remember is deleted from this phone. This can't be undone."
+        is Command.TypeText -> (if (te) "\"${c.text}\" టైప్ చేయనా" else "Type \"${c.text}\" into the open text field") to
+            "ULTRON types it into the field that is selected right now. Password fields and banking apps are never typed into. Nothing is sent: YOU press Send."
+        is Command.RoutineDelete -> (if (te) "\"${c.name}\" రొటీన్ తొలగించనా" else "Delete the routine \"${c.name}\"") to "The saved steps are deleted from this phone."
+        is Command.Chain -> (if (te) "ఈ ${c.steps.size} పనులు చేయనా" else "Do these ${c.steps.size} steps") to
+            c.steps.mapIndexed { i, s -> "${i + 1}. ${working(s).removeSuffix("…")}" }.joinToString("\n")
         else -> (if (te) "ఇది చేయనా" else "Do this") to c.toString()
     }
 
@@ -57,5 +62,17 @@ object Confirm {
         is Command.ReadScreen -> "Reading what you shared from the screen…"
         Command.ForgetScreen -> "Forgetting the screen…"
         is Command.Blocked -> "Blocked"
+        Command.StopAll, Command.EmergencyStop -> "Stopping…"
+        is Command.HandsFree -> "Switching hands-free mode…"
+        is Command.Nav -> "${c.op.label}…"
+        is Command.Tap -> "Tapping \"${c.label}\"…"
+        is Command.TypeText -> "Typing…"
+        Command.ScreenActions -> "Looking at the screen…"
+        is Command.Chain -> "Running ${c.steps.size} steps…"
+        is Command.RoutineSave -> "Saving routine…"
+        is Command.RoutineRun -> "Running routine ${c.name}…"
+        Command.RoutineList -> "Reading routines…"
+        is Command.RoutineDelete -> "Deleting routine…"
+        else -> "Working…"
     }
 }

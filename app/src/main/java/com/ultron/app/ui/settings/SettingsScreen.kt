@@ -113,6 +113,11 @@ fun SettingsScreen(
             "OFF (default): ULTRON uses on-device speech recognition only. Your voice stays on the phone. " +
                 "Some languages, possibly Telugu, may only work ONLINE.",
         )
+        Item(
+            if (ui.handsFree) "Hands-free conversation: ON · tap to turn off" else "Hands-free conversation: OFF · tap to turn on",
+            onClick = { vm.setHandsFree(!ui.handsFree) },
+        )
+        Info("Hands-free: after each spoken reply ULTRON listens again, while its screen is open. Say \"stop\" to end. Voice commands: \"stop\" (quiet now), \"emergency stop\" (also turns off wake word, phone control and hands-free).")
         Item("Run voice check", onClick = onVoiceCheck)
         ui.voiceCheck.forEach { Info("• $it") }
         Item("Download on-device speech model (${ui.lang.label})", onClick = onDownloadModel)
@@ -132,6 +137,7 @@ fun SettingsScreen(
                     WakeWord.Sensitivity.entries.forEach { s -> Chip(s.label, s == ui.wakeSensitivity) { vm.setWakeSensitivity(s) } }
                 }
                 Info("Testing tip: Settings → Diagnostics shows exactly what the wake model heard each time.")
+                Item(if (ui.wakeAck) "Say \"Yes?\" when I hear Sonu: ON" else "Say \"Yes?\" when I hear Sonu: OFF", onClick = { vm.setWakeAck(!ui.wakeAck) })
                 Item(
                     if (ui.wakeScreenOnly) "Listen only while the screen is on: YES (saves battery)" else "Listen only while the screen is on: NO (uses more battery)",
                     onClick = { onWakeScreenOnly(!ui.wakeScreenOnly) },
@@ -187,6 +193,12 @@ fun SettingsScreen(
             if (ui.modelListFor == com.ultron.app.cloud.ProviderKind.GEMINI) ModelChips(ui.modelList, ui.geminiModel) { vm.setGeminiModel(it) }
         }
 
+        Item(
+            if (ui.onlineFirst) "Online first: ON · Cloud AI answers chat when it can (phone facts and commands stay offline)"
+            else "Online first: OFF · Cloud AI only when the offline brain has no answer",
+            onClick = { vm.setOnlineFirst(!ui.onlineFirst) },
+        )
+
         Section("Backup AI provider · optional")
         Info("If Gemini fails (overloaded, quota, bad key), ULTRON can ask a second free provider with ITS OWN key, still text only. " +
             "Free quotas and model lists change; ULTRON never assumes a provider stays free. OpenRouter lists only its free (\":free\") models.")
@@ -234,6 +246,14 @@ fun SettingsScreen(
             else "Battery optimization: ON. Android/ColorOS may stop the wake word in the background.")
         Item("Battery optimization settings", onClick = onBatterySettings)
         Info("On ColorOS also: App info → Battery → \"Allow background activity\", and lock ULTRON in Recent apps (pull its card down).")
+
+        Section("Phone control · optional")
+        Info("OFF by default. When ON and \"ULTRON screen reader\" is enabled in Accessibility, you can say: \"go back\", \"go home\", " +
+            "\"scroll down\", \"tap Wi-Fi\", \"type hello\" (asks first), \"what can I do here\", and chains like " +
+            "\"open settings then scroll down then tap battery\". Save them: \"save routine morning: open news then scroll down\", then \"run morning routine\". " +
+            "ULTRON acts only when you ask, never in banking/payment apps or password fields, and never presses Send or Call.")
+        Item(if (ui.phoneControl) "Voice phone control: ON · tap to turn off" else "Voice phone control: OFF · tap to turn on", onClick = { vm.setPhoneControl(!ui.phoneControl) })
+        if (ui.phoneControl && !ui.screenEnabled) Item("Turn on \"ULTRON screen reader\" in Accessibility", onClick = onOpenAccessibility)
 
         Section("Screen awareness · optional")
         Info("OFF by default. When you turn on \"ULTRON screen reader\" in Android Accessibility, ULTRON reads the screen ONLY when you press " +

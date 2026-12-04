@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">ULTRON</string>
-    <string name="screen_reader_summary">Reads the screen only when you press the shortcut</string>
-    <string name="screen_reader_description">ULTRON screen reader (optional). ULTRON reads the text on your screen ONLY when you press the accessibility button or shortcut, once, so it can tell you what it sees. It never reads in the background. Password fields, banking and payment apps, and codes (OTPs) are skipped. What it reads stays in memory on this phone and is never sent to the internet, including Cloud AI. Turn this off anytime here.</string>
+    <string name="screen_reader_summary">Reads the screen when you press the shortcut; controls the phone only when you ask by voice</string>
+    <string name="screen_reader_description">ULTRON screen reader (optional). ULTRON reads the text on your screen ONLY when you press the accessibility button or shortcut, once, so it can tell you what it sees. It never reads in the background. Password fields, banking and payment apps, and codes (OTPs) are skipped. What it reads stays in memory on this phone and is never sent to the internet, including Cloud AI. If you also switch on "Voice phone control" inside ULTRON, it performs only the steps you ask for by voice (back, home, scroll, tap a named button, type into the selected field). It never touches banking or payment apps or password fields, and never presses Send or Call for you. Turn this off anytime here.</string>
 </resources>

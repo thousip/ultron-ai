@@ -27,10 +27,37 @@ sealed interface Command {
     /** M9: tell what ULTRON read from the screen (only after you pressed the accessibility shortcut). */
     data class ReadScreen(val full: Boolean = false) : Command
     data object ForgetScreen : Command
+    // ----- Voice control (Features 01/02/19) -----
+    /** "stop" / "cancel" / "ఆపు": stop speaking, listening, chains and agents. */
+    data object StopAll : Command
+    /** "emergency stop": everything above + wake word off + phone control off + pending action cancelled. */
+    data object EmergencyStop : Command
+    /** Hands-free conversation: after each reply ULTRON listens again until you say stop. */
+    data class HandsFree(val on: Boolean) : Command
+
+    // ----- Phone control through the Accessibility service you enable (Feature 03) -----
+    data class Nav(val op: NavOp) : Command
+    /** Tap the button/item whose visible label matches. */
+    data class Tap(val label: String) : Command
+    /** Type into the focused text field (asks first; never into password fields). */
+    data class TypeText(val text: String) : Command
+    /** "What can I do here?" — buttons on the current screen (Feature 06). */
+    data object ScreenActions : Command
+    /** Several commands said together with "then". Each step is checked by the SafetyGate on its own. */
+    data class Chain(val steps: List<Command>) : Command
+    data class RoutineSave(val name: String, val steps: String) : Command
+    data class RoutineRun(val name: String) : Command
+    data object RoutineList : Command
+    data class RoutineDelete(val name: String) : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }
 
+enum class NavOp(val label: String) {
+    BACK("Back"), HOME("Home"), RECENTS("Recent apps"), NOTIFICATIONS("Notifications"), QUICK_SETTINGS("Quick settings"),
+    SCROLL_DOWN("Scroll down"), SCROLL_UP("Scroll up"), LOCK("Lock screen"), SCREENSHOT("Screenshot"),
+}
 enum class VolumeOp { UP, DOWN, MUTE, UNMUTE, MAX, SET }
 enum class SettingsPage(val label: String) {
     MAIN("Settings"), WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DISPLAY("Display"), SOUND("Sound"), BATTERY("Battery"),

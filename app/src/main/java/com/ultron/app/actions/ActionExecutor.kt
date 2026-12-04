@@ -41,6 +41,7 @@ import kotlin.math.roundToInt
  */
 class ActionExecutor(private val ctx: Context) {
     val memory = MemoryStore(ctx)
+    val features = com.ultron.app.features.FeatureExecutor(ctx)
 
 
     private fun s(te: Boolean, en: String, tel: String) = if (te) tel else en
@@ -80,6 +81,7 @@ class ActionExecutor(private val ctx: Context) {
             is Command.ReadScreen -> readScreen(c.full, te)
             Command.ForgetScreen -> { ScreenReaderService.snapshot.value = null; ok(s(te, "Done. I forgot what I read from your screen.", "స్క్రీన్ నుండి చదివినది మర్చిపోయాను.")) }
             is Command.Blocked -> fail(blockedMessage(te))
+            else -> features.run(c, te)
         }
     } catch (e: Exception) {
         fail(s(te, "That didn't work: ${e.message ?: "unknown error"}.", "అది పని చేయలేదు: ${e.message ?: ""}"))

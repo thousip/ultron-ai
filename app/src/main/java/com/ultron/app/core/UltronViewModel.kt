@@ -74,6 +74,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             cloudAi = prefs.cloudAi && secrets.hasKey(), hasGeminiKey = secrets.hasKey(), geminiModel = prefs.geminiModel,
             geminiFallback = prefs.geminiFallback, backupKind = ProviderKind.entries.firstOrNull { it.name == prefs.backupProvider },
             backupModel = prefs.backupModel,
+            phoneControl = prefs.phoneControl, handsFree = prefs.handsFree, wakeAck = prefs.wakeAck, onlineFirst = prefs.onlineFirst,
             wakeSensitivity = WakeWord.Sensitivity.entries.firstOrNull { it.name == prefs.wakeSensitivity } ?: WakeWord.Sensitivity.NORMAL,
             wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
             animIntensity = prefs.animIntensity, animSpeed = prefs.animSpeed,
@@ -85,9 +86,18 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private var screenForgetJob: Job? = null
     private var toonResult: android.graphics.Bitmap? = null
 
+    /** Set when ULTRON should start listening as soon as it stops speaking (wake "Yes?", hands-free). */
+    @Volatile private var listenAfterSpeech = false
+    private var chainJob: Job? = null
+
     private val speechOut = SpeechOutput(app) { speaking ->
         _ui.update { it.copy(speaking = speaking) }
-        if (!speaking) settleToIdle(2500)
+        if (!speaking) {
+            if (listenAfterSpeech) {
+                listenAfterSpeech = false
+                viewModelScope.launch { delay(200); if (!_ui.value.listening && WakeBus.appVisible) micTap() }
+            } else settleToIdle(2500)
+        }
     }
 
     private val speechIn = SpeechInput(app, object : SpeechInput.Listener {
@@ -115,7 +125,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             WakeBus.wakes.collect {
                 val s = _ui.value
-                if (!s.listening && hasMic()) { delay(300); micTap() } else WakeBus.requestResume()
+                if (s.listening || !hasMic()) { WakeBus.requestResume(); return@collect }
+                // Feature 01: a short spoken "Yes?", then listen (the mic opens after it finished speaking).
+                if (prefs.wakeAck && !s.muted) {
+                    listenAfterSpeech = true
+                    val err = speechOut.speak(if (s.lang == VoiceLang.TELUGU) "చెప్పు?" else "Yes?", s.lang == VoiceLang.TELUGU)
+                    if (err != null) { listenAfterSpeech = false; delay(300); micTap() }
+                } else { delay(300); micTap() }
             }
         }
         refreshMemories()
@@ -278,7 +294,21 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (cmd != null) {
                 delay(250)
-                runCommand(cmd, userTe, question, lastAnswer)
+                when (cmd) {
+                    Command.StopAll -> stopAll(userTe)
+                    Command.EmergencyStop -> emergencyStop()
+                    is Command.HandsFree -> { setHandsFree(cmd.on); respond(
+                        if (cmd.on) (if (userTe) "హ్యాండ్స్-ఫ్రీ ఆన్. ప్రతి జవాబు తర్వాత వింటాను. ఆపడానికి \"ఆపు\" అను." else "Hands-free is on. I'll listen again after each reply. Say \"stop\" to end.")
+                        else (if (userTe) "హ్యాండ్స్-ఫ్రీ ఆఫ్." else "Hands-free is off."), userTe, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE) }
+                    is Command.RoutineRun -> {
+                        val steps = actions.features.routines.get(cmd.name)
+                        val parsed = steps?.let { CommandRouter.parse(it) }
+                        if (parsed == null) respond(if (userTe) "\"${cmd.name}\" అనే రొటీన్ లేదు." else "There's no routine called \"${cmd.name}\". Say \"list my routines\".",
+                            userTe, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+                        else runCommand(parsed, userTe, question, lastAnswer)
+                    }
+                    else -> runCommand(cmd, userTe, question, lastAnswer)
+                }
             } else {
                 delay(450)
                 val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
@@ -289,7 +319,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                         return@launch respond(it, userTe, CharacterState.HAPPY, ReplyCategory.INFO, question)
                     }
                 }
-                if (reply.category == ReplyCategory.UNKNOWN && _ui.value.cloudAi) {
+                if (com.ultron.app.brain.ConversationPolicy.askCloud(_ui.value.cloudAi, _ui.value.onlineFirst, reply.category)) {
                     askCloud(text, question)?.let { return@launch respond(it, CompanionBrain.isTelugu(it), CharacterState.EXPLAINING, ReplyCategory.INFO, question) }
                 }
                 respond(reply.text, reply.telugu, reply.mood, reply.category, question)
@@ -301,11 +331,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private fun respond(text: String, te: Boolean, mood: CharacterState, category: ReplyCategory, question: Boolean = false) {
         addMessage(ChatMessage(Role.ULTRON, text, System.currentTimeMillis(), te))
         _ui.update { it.copy(state = mood, cue = AnimCue(it.cue.seq + 1, category, question)) }
+        val again = _ui.value.handsFree && WakeBus.appVisible && hasMic()
         if (_ui.value.muted) {
-            settleToIdle(3500)
+            if (again) viewModelScope.launch { delay(1200); if (!_ui.value.listening) micTap() } else settleToIdle(3500)
         } else {
+            listenAfterSpeech = again
             val err = speechOut.speak(text, te)
-            if (err != null) { showMessage(err); settleToIdle(3500) }
+            if (err != null) { listenAfterSpeech = false; showMessage(err); settleToIdle(3500) }
         }
     }
 
@@ -702,6 +734,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun execute(cmd: Command, te: Boolean, lastAnswer: String?, contact: Contact?, question: Boolean = false) {
+        if (cmd is Command.Chain) { runChain(cmd, te, lastAnswer); return }
         _ui.update { it.copy(state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1), progress = Confirm.working(cmd)) }
         val r = actions.run(cmd, te, lastAnswer, contact)
         _ui.update { it.copy(progress = null, lastAction = r) }
@@ -710,6 +743,83 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         respond(
             r.message, te, if (r.success) CharacterState.SUCCESS else CharacterState.ERROR,
             if (r.success) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED, question,
+        )
+    }
+
+    /** Feature 03: runs steps one by one, waits for opened apps, stops at the first failure and says exactly where. */
+    private fun runChain(chain: Command.Chain, te: Boolean, lastAnswer: String?) {
+        chainJob?.cancel()
+        chainJob = viewModelScope.launch {
+            _ui.update { it.copy(chainRunning = true, state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1)) }
+            val n = chain.steps.size
+            var done = 0
+            var failure: String? = null
+            for ((i, step) in chain.steps.withIndex()) {
+                _ui.update { it.copy(progress = "Step ${i + 1} of $n: ${Confirm.working(step)}") }
+                DiagLog.add(DiagLog.Cat.SYSTEM, "Chain step ${i + 1}/$n: ${step.javaClass.simpleName}")
+                val r = actions.run(step, te, lastAnswer, null)
+                if (!r.success) { failure = r.message; break }
+                done++
+                // After opening an app, give it time to appear before the next step acts on it.
+                if (step is Command.OpenApp || step is Command.OpenSettings) waitForForegroundChange()
+                else delay(700)
+            }
+            _ui.update { it.copy(chainRunning = false, progress = null) }
+            DiagLog.add(DiagLog.Cat.SYSTEM, "Chain finished: $done of $n steps" + (failure?.let { " (stopped)" } ?: ""))
+            if (failure == null) respond(if (te) "$n పనులూ చేశాను." else "Done: all $n steps.", te, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
+            else respond(
+                if (te) "${done + 1}వ స్టెప్ దగ్గర ఆగిపోయాను: $failure" else "I stopped at step ${done + 1} of $n: $failure",
+                te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED,
+            )
+        }
+    }
+
+    private suspend fun waitForForegroundChange() {
+        val svc = com.ultron.app.screen.ScreenReaderService.instance
+        if (svc == null) { delay(1800); return }
+        val start = svc.foreground().first
+        val until = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < until) {
+            delay(250)
+            if (svc.foreground().first.let { it.isNotEmpty() && it != start }) { delay(600); return }
+        }
+    }
+
+    // ---------- voice control (Features 01/02/19) ----------
+    /** "stop": quiet now. Stops speaking, listening, running steps. Settings stay as they are. */
+    fun stopAll(te: Boolean = _ui.value.lang == VoiceLang.TELUGU) {
+        listenAfterSpeech = false
+        chainJob?.cancel(); chainJob = null
+        speechOut.stop()
+        speechIn.stop()
+        _ui.update { it.copy(listening = false, partial = "", level = 0f, chainRunning = false, progress = null, state = CharacterState.IDLE) }
+        WakeBus.requestResume()
+        showMessage(if (te) "ఆపేశాను." else "Stopped.")
+    }
+
+    /** Emergency stop: everything above, plus wake word, phone control and hands-free OFF and any waiting action cancelled. */
+    fun emergencyStop() {
+        stopAll()
+        _ui.update { it.copy(pendingAction = null) }
+        if (_ui.value.wakeEnabled) setWake(false)
+        prefs.phoneControl = false
+        setHandsFree(false)
+        _ui.update { it.copy(phoneControl = false) }
+        DiagLog.add(DiagLog.Cat.SYSTEM, "Emergency stop")
+        showMessage("Emergency stop: speaking, listening, steps, wake word, phone control and hands-free are all OFF.")
+    }
+
+    fun setHandsFree(on: Boolean) { prefs.handsFree = on; _ui.update { it.copy(handsFree = on) }; if (!on) listenAfterSpeech = false }
+    fun setWakeAck(on: Boolean) { prefs.wakeAck = on; _ui.update { it.copy(wakeAck = on) } }
+    fun setOnlineFirst(on: Boolean) { prefs.onlineFirst = on; _ui.update { it.copy(onlineFirst = on) } }
+
+    fun setPhoneControl(on: Boolean) {
+        prefs.phoneControl = on
+        _ui.update { it.copy(phoneControl = on) }
+        showMessage(
+            if (!on) "Voice phone control OFF."
+            else if (!_ui.value.screenEnabled) "Voice phone control ON. Now turn on \"ULTRON screen reader\" in Accessibility (button below)."
+            else "Voice phone control ON. Try \"open settings then scroll down\". Banking apps and password fields are never touched.",
         )
     }
 
