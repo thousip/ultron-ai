@@ -55,7 +55,7 @@ jobs:
       - name: Name the APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/ULTRON-v0.0.${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/ULTRON-build${GITHUB_RUN_NUMBER}.apk"
           rm -f "$RUNNER_TEMP/ultron.keystore"
 
       - name: Upload the APK

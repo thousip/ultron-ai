@@ -5,7 +5,7 @@
 | # | Milestone | Done when (tested on the phone) | Status |
 |---|---|---|---|
 | M0 | Build pipeline, installation, signing, update mechanism, key backup | Build 3 installs; build 4 installs **as an update**; key backed up privately | 🔨 Builds ✅ verified · waiting for your phone test |
-| M1 | Character home screen: red/black design, four panels, idle animation, state visuals, in-app character picker | Your image shows in the centre; breathing and glow are smooth; panels open and close | ⏳ |
+| M1 | Character home screen: red/black design, four panels, idle animation, state visuals, in-app character picker | Your image shows in the centre; breathing and glow are smooth; panels open and close | 🔨 Build ✅ (#5) · waiting for your phone test ([checklist](M1-test.md)) |
 | M2 | Push-to-talk, speech recognition, text-to-speech, conversation screen, interrupting speech, English + Telugu tests | You talk and ULTRON replies aloud; Telugu support measured and written down | ⏳ |
 | M3 | Offline command router + safe actions (apps, torch, volume, alarm, timer, settings, device status, search, calendar, clipboard, share) | Each action reports a true, verified result | ⏳ |
 | M4 | Optional Gemini (off by default) + privacy controls | Works when switched on; offline mode still useful | ⏳ |

@@ -31,3 +31,20 @@
   - Needed the `workflow` permission on the GitHub login.
 - **Verified:** build #3 is green, and the APK is signed with the ULTRON key (certificate `9A:3F:E9:C9…`).
 - **Waiting on you:** install on the phone, update test, key backup.
+
+## 2026-12-04: M1 character home screen
+
+- Roadmap renumbered to your master plan (M0–M10); added `docs/IMPLEMENTATION-PLAN.md`.
+- Built M1:
+  - your image as the home screen ("scene mode")
+  - an animated head ring that differs per state
+  - gentle breathing
+  - four collapsible panels with real battery, time and app-count data
+  - an in-app Photo Picker with private storage
+  - optional eye and mouth layers
+  - Settings with state previews
+- **Verified:**
+  - Build #5 is green with no compiler warnings.
+  - The APK is signed with the ULTRON key.
+  - Your character image is **not** in the repo or the APK.
+- **Not verified:** how it looks and runs on the phone. Waiting for your test (`docs/M1-test.md`).
