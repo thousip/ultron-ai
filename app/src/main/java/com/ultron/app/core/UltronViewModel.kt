@@ -19,6 +19,8 @@ import com.ultron.app.brain.CompanionBrain
 import com.ultron.app.cloud.GeminiClient
 import com.ultron.app.cloud.GeminiRequest
 import com.ultron.app.cloud.SecretStore
+import com.ultron.app.launcher.CrashLog
+import com.ultron.app.launcher.LauncherMode
 import com.ultron.app.memory.MemoryRules
 import com.ultron.app.panels.NotifListener
 import com.ultron.app.screen.ScreenReaderService
@@ -59,6 +61,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val wakeModel = WakeModel(app)
     private val panels = PanelSource(app)
     private val taskStore = TaskStore(app)
+    private val launcher = LauncherMode(app)
     private val _ui = MutableStateFlow(
         UiState(
             muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech,
@@ -106,6 +109,14 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         refreshMemories()
+        // Home button while ULTRON is the launcher: close everything and show the character.
+        viewModelScope.launch {
+            AppEvents.home.collect {
+                _ui.update {
+                    it.copy(settingsOpen = false, studioOpen = false, chatOpen = false, expandedPanel = null, drawerOpen = false, homeSeq = it.homeSeq + 1)
+                }
+            }
+        }
         viewModelScope.launch { ScreenReaderService.enabled.collect { e -> _ui.update { it.copy(screenEnabled = e) } } }
         // You pressed the accessibility shortcut in another app: say what was read (offline), and forget it after 5 minutes.
         viewModelScope.launch {
@@ -435,7 +446,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             val (apps, tasks, alarm) = withContext(Dispatchers.IO) {
                 Triple(try { panels.recentApps() } catch (_: Exception) { emptyList() }, taskStore.all(), panels.nextAlarm())
             }
-            _ui.update { it.copy(notifAccess = notif, usageAccess = usage, recentApps = apps, tasks = tasks, nextAlarm = alarm) }
+            _ui.update {
+                it.copy(
+                    notifAccess = notif, usageAccess = usage, recentApps = apps, tasks = tasks, nextAlarm = alarm,
+                    launcherMode = launcher.available(), isDefaultHome = launcher.isDefaultHome(),
+                    batteryUnrestricted = launcher.batteryUnrestricted(), lastCrash = CrashLog.read(getApplication())?.lineSequence()?.take(2)?.joinToString(" · "),
+                )
+            }
         }
     }
 
@@ -461,6 +478,34 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun forgetScreen() { ScreenReaderService.snapshot.value = null; showMessage("Forgot what was read from the screen.") }
     fun openAppInfo() { if (!panels.openAppInfo()) showMessage("Couldn't open App info.") }
+
+    // ---------- M10 launcher mode, drawer, reliability ----------
+    fun setLauncherMode(on: Boolean) {
+        launcher.setAvailable(on)
+        refreshPanels()
+        if (on) {
+            showMessage("ULTRON can now be your Home app. Choose it in the next screen (you can switch back anytime).")
+            launcher.openHomeSettings()
+        } else {
+            showMessage("Launcher mode off. If ULTRON was your Home app, Android will ask you to pick another one.")
+        }
+    }
+    fun openHomeSettings() { if (!launcher.openHomeSettings()) showMessage("Couldn't open Default apps settings.") }
+    fun openBatterySettings() { if (!launcher.openBatterySettings()) showMessage("Couldn't open battery settings.") }
+    fun clearCrashLog() { CrashLog.clear(getApplication()); _ui.update { it.copy(lastCrash = null) } }
+
+    fun openDrawer(open: Boolean) {
+        _ui.update { it.copy(drawerOpen = open) }
+        if (open) viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) { actions.launcherApps() }.filter { it.second != getApplication<Application>().packageName }
+            _ui.update { it.copy(allApps = apps) }
+        }
+    }
+
+    /** You tapped an app in the drawer yourself, so it opens (including banking apps: that's your own choice). */
+    fun openFromDrawer(pkg: String) {
+        if (launcher.openApp(pkg)) _ui.update { it.copy(drawerOpen = false) } else showMessage("Couldn't open that app.")
+    }
 
     // ---------- M3 phone actions ----------
     private var retryAfterPermission: (() -> Unit)? = null

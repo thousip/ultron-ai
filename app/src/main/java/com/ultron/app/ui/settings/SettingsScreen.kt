@@ -67,6 +67,11 @@ fun SettingsScreen(
     onOpenAccessibility: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onForgetScreen: () -> Unit,
+    onLauncherMode: (Boolean) -> Unit,
+    onHomeSettings: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onBatterySettings: () -> Unit,
+    onClearCrash: () -> Unit,
     onClose: () -> Unit,
 ) {
     var askWakeDownload by remember { mutableStateOf(false) }
@@ -160,6 +165,22 @@ fun SettingsScreen(
         )
         if (modelText != ui.geminiModel) Chip("Save model", false) { onGeminiModel(modelText) }
 
+        Section("Launcher mode · optional")
+        Info("OFF by default. When ON, ULTRON can be your phone's Home screen: the Home button shows ULTRON, and \"▦ Apps\" opens all your apps. " +
+            "You choose it yourself in Android's Default apps screen. To go back: turn this off, or Android Settings → Apps → Default apps → Home app.")
+        Item(if (ui.launcherMode) "Launcher mode: ON · tap to turn off" else "Launcher mode: OFF · tap to turn on", onClick = { onLauncherMode(!ui.launcherMode) })
+        if (ui.launcherMode) {
+            Info(if (ui.isDefaultHome) "ULTRON is your Home app ✓" else "ULTRON is not your Home app yet.")
+            Item("Choose Home app", onClick = onHomeSettings)
+        }
+        Item("All apps", onClick = onOpenDrawer)
+
+        Section("Background reliability")
+        Info(if (ui.batteryUnrestricted) "Battery optimization: OFF for ULTRON ✓ (the wake word and launcher keep running)."
+            else "Battery optimization: ON. Android/ColorOS may stop the wake word in the background.")
+        Item("Battery optimization settings", onClick = onBatterySettings)
+        Info("On ColorOS also: App info → Battery → \"Allow background activity\", and lock ULTRON in Recent apps (pull its card down).")
+
         Section("Screen awareness · optional")
         Info("OFF by default. When you turn on \"ULTRON screen reader\" in Android Accessibility, ULTRON reads the screen ONLY when you press " +
             "the accessibility button/shortcut in the app you want read — once, never in the background. Passwords, banking/payment apps and " +
@@ -199,6 +220,10 @@ fun SettingsScreen(
 
         Section("About")
         Info("ULTRON ${BuildConfig.VERSION_NAME} (build ${BuildConfig.COMMIT})")
+        ui.lastCrash?.let {
+            Info("Last crash (stored only on this phone): $it")
+            Chip("Clear crash log", false) { onClearCrash() }
+        }
         Spacer(Modifier.height(24.dp))
     }
 

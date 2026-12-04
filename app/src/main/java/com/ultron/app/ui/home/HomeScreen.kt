@@ -77,6 +77,8 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
     val context = LocalContext.current
     var explainMic by remember { mutableStateOf(false) }
     var memoryOpen by remember { mutableStateOf(false) }
+    // Home button (launcher mode) also closes the Memory screen.
+    LaunchedEffect(ui.homeSeq) { if (ui.homeSeq > 0) memoryOpen = false }
     // Coming back from Android settings (e.g. after allowing access): re-read the panels.
     LifecycleResumeEffect(Unit) {
         vm.refreshPanels()
@@ -103,9 +105,11 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         }
     }
 
-    BackHandler(enabled = memoryOpen || ui.settingsOpen || ui.studioOpen || ui.chatOpen || ui.expandedPanel != null || ui.state != CharacterState.IDLE || ui.listening || ui.speaking) {
+    // In launcher mode Back never leaves ULTRON (it is the Home screen).
+    BackHandler(enabled = ui.launcherMode || ui.drawerOpen || memoryOpen || ui.settingsOpen || ui.studioOpen || ui.chatOpen || ui.expandedPanel != null || ui.state != CharacterState.IDLE || ui.listening || ui.speaking) {
         when {
             ui.expandedPanel != null -> vm.expandPanel(null)
+            ui.drawerOpen -> vm.openDrawer(false)
             memoryOpen -> memoryOpen = false
             ui.studioOpen -> vm.openStudio(false)
             ui.settingsOpen -> vm.openSettings(false)
@@ -158,6 +162,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 panelsOpen = ui.panelsVisible, listening = ui.listening, muted = ui.muted, langShort = ui.lang.short,
                 onPanels = { vm.togglePanels() }, onChat = { vm.openChat(true) }, onMic = { onMic() },
                 onMute = { vm.toggleMute() }, onLang = { vm.toggleLang() }, onSettings = { vm.openSettings(true) },
+                onApps = if (ui.launcherMode) ({ vm.openDrawer(true) }) else null,
             )
         }
 
@@ -200,8 +205,16 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onOpenAccessibility = { vm.openAccessibilitySettings() },
                 onOpenAppInfo = { vm.openAppInfo() },
                 onForgetScreen = { vm.forgetScreen() },
+                onLauncherMode = { vm.setLauncherMode(it) },
+                onHomeSettings = { vm.openHomeSettings() },
+                onOpenDrawer = { vm.openDrawer(true) },
+                onBatterySettings = { vm.openBatterySettings() },
+                onClearCrash = { vm.clearCrashLog() },
                 onClose = { vm.openSettings(false) },
             )
+        }
+        if (ui.drawerOpen) {
+            AppDrawer(ui.allApps, onOpen = { vm.openFromDrawer(it) }, onClose = { vm.openDrawer(false) })
         }
         if (memoryOpen) {
             MemoryScreen(
@@ -376,13 +389,22 @@ private fun SpeechControls(speaking: Boolean, hasReply: Boolean, onReplay: () ->
 private fun BottomBar(
     panelsOpen: Boolean, listening: Boolean, muted: Boolean, langShort: String,
     onPanels: () -> Unit, onChat: () -> Unit, onMic: () -> Unit, onMute: () -> Unit, onLang: () -> Unit, onSettings: () -> Unit,
+    onApps: (() -> Unit)? = null,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 14.dp)) {
-        Text(
-            langShort, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).border(1.dp, UltronColors.Red, RoundedCornerShape(50))
-                .clickable(onClick = onLang).padding(horizontal = 14.dp, vertical = 4.dp),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                langShort, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).border(1.dp, UltronColors.Red, RoundedCornerShape(50))
+                    .clickable(onClick = onLang).padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+            // Launcher mode: quick access to all apps.
+            if (onApps != null) Text(
+                "▦ Apps", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).border(1.dp, UltronColors.Red, RoundedCornerShape(50))
+                    .clickable(onClick = onApps).padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             RoundButton(if (panelsOpen) "✕" else "☰", 46, onPanels)
             RoundButton("💬", 46, onChat)

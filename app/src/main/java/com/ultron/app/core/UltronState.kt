@@ -100,6 +100,14 @@ data class UiState(
     // M9 screen awareness (consent-based)
     val screenEnabled: Boolean = false,
     val screenReadAt: Long = 0,           // when ULTRON last read the screen (0 = nothing held)
+    // M10 launcher mode + reliability
+    val launcherMode: Boolean = false,    // ULTRON offered as a Home app (you still choose it in Android)
+    val isDefaultHome: Boolean = false,
+    val drawerOpen: Boolean = false,
+    val allApps: List<Pair<String, String>> = emptyList(),
+    val homeSeq: Int = 0,                 // bumps when the Home button is pressed
+    val batteryUnrestricted: Boolean = false,
+    val lastCrash: String? = null,
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),
