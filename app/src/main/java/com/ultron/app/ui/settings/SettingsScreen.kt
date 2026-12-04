@@ -82,6 +82,9 @@ fun SettingsScreen(
     var keyText by remember { mutableStateOf("") }
     var modelText by remember(ui.geminiModel) { mutableStateOf(ui.geminiModel) }
     var askClear by remember { mutableStateOf(false) }
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) vm.setFilesFolder(uri) }
     var fallbackText by remember(ui.geminiFallback) { mutableStateOf(ui.geminiFallback) }
     var backupKeyText by remember { mutableStateOf("") }
     var backupModelText by remember(ui.backupModel) { mutableStateOf(ui.backupModel) }
@@ -254,6 +257,16 @@ fun SettingsScreen(
             "ULTRON acts only when you ask, never in banking/payment apps or password fields, and never presses Send or Call.")
         Item(if (ui.phoneControl) "Voice phone control: ON · tap to turn off" else "Voice phone control: OFF · tap to turn on", onClick = { vm.setPhoneControl(!ui.phoneControl) })
         if (ui.phoneControl && !ui.screenEnabled) Item("Turn on \"ULTRON screen reader\" in Accessibility", onClick = onOpenAccessibility)
+
+        Section("Files · optional")
+        Info("ULTRON's file manager works ONLY inside one folder you pick (no storage permission). Say: \"find the file budget\", " +
+            "\"create a note called ideas saying …\", \"read / summarize the file …\", \"rename file … to …\", \"organize my files\", " +
+            "\"create a daily report\". It never deletes or overwrites; moving and renaming ask first.")
+        Info(ui.filesFolder?.let { "Folder: $it" } ?: "No folder chosen.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(if (ui.filesFolder == null) "Choose folder" else "Change folder", false) { pickFolder.launch(null) }
+            if (ui.filesFolder != null) Chip("Remove access", false) { vm.forgetFilesFolder() }
+        }
 
         Section("Screen awareness · optional")
         Info("OFF by default. When you turn on \"ULTRON screen reader\" in Android Accessibility, ULTRON reads the screen ONLY when you press " +

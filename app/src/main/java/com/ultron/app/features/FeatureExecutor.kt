@@ -94,7 +94,70 @@ class FeatureExecutor(private val ctx: Context) {
             val rem = secretary.reminders().filter { !it.done }.map { it.text to ldt(it.at) }
             ok(SecretaryRules.plan(rem, secretary.list("to-do"), nextAlarm(), ldt(now), te))
         }
+        // ----- Feature 06 -----
+        Command.ScreenExplain -> {
+            val snap = ScreenReaderService.snapshot.value
+            if (!com.ultron.app.screen.ScreenRules.fresh(snap, System.currentTimeMillis())) fail(s(te,
+                "Open the app you need help with and press the accessibility shortcut; then ask me again.",
+                "సహాయం కావాల్సిన యాప్ తెరిచి యాక్సెసిబిలిటీ షార్ట్‌కట్ నొక్కి మళ్ళీ అడుగు."))
+            else ok(com.ultron.app.screen.ScreenRules.explain(snap!!, te))
+        }
+        // ----- Feature 10: files -----
+        is Command.FileFind -> files(te) { fm ->
+            val hits = fm.find(c.query)
+            if (hits.isEmpty()) ok(s(te, "No file matching \"${c.query}\" in your ULTRON folder.", "\"${c.query}\" ఫైల్ దొరకలేదు."))
+            else ok(s(te, "Found ${hits.size}: ${hits.take(5).joinToString(", ") { it.name }}.", "${hits.size} దొరికాయి: ${hits.take(5).joinToString(", ") { it.name }}."))
+        }
+        is Command.FileCreate -> files(te) { fm ->
+            val name = fm.create(c.name, c.text + "\n")
+            if (name != null) ok(s(te, "Created \"$name\" in your ULTRON folder and checked it.", "\"$name\" సృష్టించాను."))
+            else fail(s(te, "I couldn't create that file.", "ఫైల్ సృష్టించలేకపోయాను."))
+        }
+        is Command.FileRead -> files(te) { fm ->
+            val e = fm.find(c.name).firstOrNull()
+            when {
+                e == null -> fail(s(te, "No file matching \"${c.name}\".", "\"${c.name}\" ఫైల్ లేదు."))
+                !FileRules.readable(e.name, e.mime) -> fail(s(te, "\"${e.name}\" isn't a plain-text file, so I can't read it yet.", "అది టెక్స్ట్ ఫైల్ కాదు."))
+                else -> {
+                    val text = fm.read(e).orEmpty()
+                    if (text.isBlank()) ok(s(te, "\"${e.name}\" is empty.", "ఆ ఫైల్ ఖాళీ."))
+                    else if (com.ultron.app.actions.SafetyGate.isSensitiveText(text.take(4000))) fail(s(te,
+                        "\"${e.name}\" seems to contain a password, OTP or card number, so I won't read it aloud.", "అందులో రహస్య సమాచారం ఉన్నట్టుంది."))
+                    else if (c.summarize) ok(s(te, "Summary of ${e.name}: ", "${e.name} సారాంశం: ") + FileRules.summarize(text))
+                    else ok("${e.name}: " + text.trim().take(600) + if (text.length > 600) "…" else "")
+                }
+            }
+        }
+        is Command.FileRename -> files(te) { fm ->
+            val e = fm.find(c.from).firstOrNull()
+            if (e == null) fail(s(te, "No file matching \"${c.from}\".", "\"${c.from}\" ఫైల్ లేదు."))
+            else fm.rename(e, c.to)?.let { ok(s(te, "Renamed \"${e.name}\" to \"$it\".", "\"$it\" గా మార్చాను.")) }
+                ?: fail(s(te, "Android didn't allow renaming that file.", "పేరు మార్చలేకపోయాను."))
+        }
+        Command.FilesOrganize -> files(te) { fm ->
+            val r = fm.organize()
+            ok(s(te, "Sorted: ${r.moved} moved into type folders, ${r.skipped} skipped (name already there), ${r.failed} couldn't move. Nothing was deleted.",
+                "${r.moved} ఫైళ్లు సర్దాను, ${r.skipped} వదిలేశాను, ${r.failed} కుదరలేదు."), verified = r.failed == 0)
+        }
+        Command.FileReport -> files(te) { fm ->
+            val now = java.time.LocalDateTime.now()
+            val rem = secretary.reminders().filter { !it.done }.map { it.text to ldt(it.at) }
+            val plan = SecretaryRules.plan(rem, secretary.list("to-do"), nextAlarm(), now, false)
+            val text = FileRules.report(now.toLocalDate().toString(), plan, secretary.lists().associateWith { secretary.list(it) }, projectsSummary())
+            val name = fm.create("ULTRON report ${now.toLocalDate()}", text)
+            if (name != null) ok(s(te, "Wrote \"$name\" with your plan and lists.", "\"$name\" రిపోర్ట్ రాశాను.")) else fail(s(te, "Couldn't write the report.", "రిపోర్ట్ రాయలేకపోయాను."))
+        }
         else -> fail(s(te, "I can't do that yet.", "అది ఇంకా చేయలేను."))
+    }
+
+    /** Filled in by the projects feature (Feature 08). */
+    var projectsSummary: () -> List<String> = { emptyList() }
+
+    private suspend fun files(te: Boolean, block: (FileManager) -> ActionResult): ActionResult {
+        val fm = FileManager.open(ctx, prefs.filesFolder) ?: return fail(s(te,
+            "First pick a folder for ULTRON: Settings → Files → Choose folder. I only work inside that folder.",
+            "ముందు Settings → Files లో ఫోల్డర్ ఎంచుకో."))
+        return withContext(Dispatchers.IO) { try { block(fm) } catch (e: Exception) { fail(s(te, "File error: ${e.javaClass.simpleName}.", "ఫైల్ లోపం.")) } }
     }
 
     val secretary = SecretaryStore(ctx)

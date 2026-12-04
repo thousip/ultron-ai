@@ -28,6 +28,7 @@ object CommandRouter {
 
         FeatureRouter.nav(t)?.let { return it }   // "tap Wi-Fi" is a tap, not "open Wi-Fi settings"
         SecretaryRouter.notifications(t)?.let { return it }
+        FilesRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         torch(t)?.let { return it }
         volume(t)?.let { return it }
         timer(t)?.let { return it }

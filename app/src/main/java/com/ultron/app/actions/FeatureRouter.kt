@@ -143,3 +143,22 @@ object SecretaryRouter {
         return Command.ReminderAdd(text.trim(), hour = hour, minute = min, dayOffset = if (tomorrow) 1 else 0)
     }
 }
+
+/** Phrases for screen intelligence and files (Features 06/10). */
+object FilesRouter {
+    fun parse(t: String): Command? {
+        if (Regex("^(?:explain|help me with) (?:this|the|my) screen$|^what should i do (?:here|on this screen|next)$|^what is this screen$|^ఈ స్క్రీన్ (?:ఏమిటి|వివరించు)$").matches(t)) return Command.ScreenExplain
+        Regex("^(?:find|search for|search|look for|where is) (?:the |my )?(?:file|document|doc|files|documents)(?: called| named| for)? (.+)$").find(t)?.let { return Command.FileFind(it.groupValues[1].trim()) }
+        Regex("^(?:search|find in) (?:my )?files (?:for )?(.+)$").find(t)?.let { return Command.FileFind(it.groupValues[1].trim()) }
+        Regex("^(?:create|make|write|save) (?:a |an )?(?:note|document|doc|file|text file)(?: called| named| titled)? (.+?)(?: saying| with| that says|:) (.+)$").find(t)?.let {
+            return Command.FileCreate(it.groupValues[1].trim(), it.groupValues[2].trim())
+        }
+        Regex("^(summari[sz]e|read) (?:the |my )?(?:file|document|doc|note)(?: called| named)? (.+)$").find(t)?.let {
+            return Command.FileRead(it.groupValues[2].trim(), summarize = it.groupValues[1].startsWith("summ"))
+        }
+        Regex("^rename (?:the )?(?:file|document|doc|note)? ?(.+?) (?:to|as) (.+)$").find(t)?.let { return Command.FileRename(it.groupValues[1].trim(), it.groupValues[2].trim()) }
+        if (Regex("^(?:organi[sz]e|sort|tidy up|clean up) (?:my |the )?(?:files|folder|ultron folder)$").matches(t)) return Command.FilesOrganize
+        if (Regex("^(?:create|make|write|save) (?:a |my )?(?:daily )?report$").matches(t)) return Command.FileReport
+        return null
+    }
+}

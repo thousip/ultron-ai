@@ -69,6 +69,17 @@ sealed interface Command {
     data class ListClear(val list: String) : Command
     data object PlanDay : Command
 
+    // ----- Screen intelligence (Feature 06): uses what you shared with the accessibility shortcut -----
+    data object ScreenExplain : Command
+
+    // ----- Smart file manager (Feature 10): only inside the ONE folder you picked in Settings -----
+    data class FileFind(val query: String) : Command
+    data class FileCreate(val name: String, val text: String) : Command
+    data class FileRead(val name: String, val summarize: Boolean = false) : Command
+    data class FileRename(val from: String, val to: String) : Command
+    data object FilesOrganize : Command
+    data object FileReport : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }

@@ -74,6 +74,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             cloudAi = prefs.cloudAi && secrets.hasKey(), hasGeminiKey = secrets.hasKey(), geminiModel = prefs.geminiModel,
             geminiFallback = prefs.geminiFallback, backupKind = ProviderKind.entries.firstOrNull { it.name == prefs.backupProvider },
             backupModel = prefs.backupModel,
+            filesFolder = prefs.filesFolder.takeIf { it.isNotBlank() }?.let { Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifBlank { "chosen folder" } },
             phoneControl = prefs.phoneControl, handsFree = prefs.handsFree, wakeAck = prefs.wakeAck, onlineFirst = prefs.onlineFirst,
             wakeSensitivity = WakeWord.Sensitivity.entries.firstOrNull { it.name == prefs.wakeSensitivity } ?: WakeWord.Sensitivity.NORMAL,
             wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
@@ -797,6 +798,31 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             delay(250)
             if (svc.foreground().first.let { it.isNotEmpty() && it != start }) { delay(600); return }
         }
+    }
+
+    // ---------- Feature 10: the folder you picked ----------
+    fun setFilesFolder(uri: Uri) {
+        val app = getApplication<Application>()
+        try {
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            prefs.filesFolder = uri.toString()
+            _ui.update { it.copy(filesFolder = folderLabel(uri.toString())) }
+            showMessage("ULTRON will work only inside this folder.")
+        } catch (e: Exception) {
+            showMessage("Android didn't allow ULTRON to keep access to that folder.")
+        }
+    }
+
+    fun forgetFilesFolder() {
+        val app = getApplication<Application>()
+        try { app.contentResolver.releasePersistableUriPermission(Uri.parse(prefs.filesFolder), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
+        prefs.filesFolder = ""
+        _ui.update { it.copy(filesFolder = null) }
+        showMessage("ULTRON no longer has access to that folder.")
+    }
+
+    private fun folderLabel(saved: String): String? = saved.takeIf { it.isNotBlank() }?.let {
+        Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifBlank { "chosen folder" }
     }
 
     // ---------- Features 04/13: reply suggestions (you choose, you press Send) ----------

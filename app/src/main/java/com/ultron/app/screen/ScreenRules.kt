@@ -31,4 +31,32 @@ object ScreenRules {
         return if (te) "${s.app} స్క్రీన్‌పై: $body${if (more > 0) " … ఇంకా $more లైన్లు." else ""}"
         else "On ${s.app} I see: $body${if (more > 0) " … and $more more lines. Say \"read all of it\" to hear more." else ""}"
     }
+
+    /** Feature 06: what kind of screen this is and a sensible next step (offline, from the lines you shared). */
+    fun explain(s: ScreenSnapshot, te: Boolean): String {
+        if (s.blocked) return describe(s, te)
+        val all = s.lines.joinToString(" ").lowercase()
+        fun any(vararg w: String) = w.any { all.contains(it) }
+        val (kind, next) = when {
+            any("error", "failed", "something went wrong", "try again", "not responding", "no internet", "couldn't") ->
+                "an error message" to "Read the message, then tap \"Try again\" or go back. If it repeats, check the internet or restart the app."
+            any("sign in", "log in", "login", "username", "forgot password") ->
+                "a sign-in screen" to "Type your details yourself. I never read or type passwords."
+            any("allow", "deny", "permission", "while using the app", "don't allow") ->
+                "a permission request" to "Allow only if this app really needs it for what you're doing. If unsure, choose \"Don't allow\"; you can change it later."
+            any("update", "install", "download") && any("now", "later") ->
+                "an update or download prompt" to "Updates from the Play Store are usually safe. Avoid installing apps from unknown links."
+            any("cart", "checkout", "add to bag", "buy now", "price") ->
+                "a shopping page" to "Check the price and seller. I won't help with paying, but I can tell you what's on screen."
+            any("type a message", "message", "send", "online", "last seen") ->
+                "a chat" to "You can ask me to suggest a reply, or say \"type …\" and then press Send yourself."
+            any("settings", "wi-fi", "bluetooth", "display", "battery", "notifications") ->
+                "a settings page" to "Say \"tap\" and an option's name to open it, or \"scroll down\" for more."
+            any("search", "results") -> "search results" to "Say \"tap\" and a result's name to open it."
+            else -> "a ${s.app} page" to "Say \"what can I do here\" (with phone control on) to hear the buttons."
+        }
+        val gist = s.lines.take(3).joinToString(". ").take(160)
+        return if (te) "ఇది ${s.app}లో $kind లా ఉంది. పైన: $gist. సూచన: $next"
+        else "This looks like $kind in ${s.app}. At the top: $gist. Suggestion: $next"
+    }
 }

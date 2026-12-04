@@ -16,7 +16,8 @@ object SafetyGate {
         is Command.Tap -> if (isBlockedRequest(c.label)) Level.BLOCKED else Level.SAFE
         is Command.TypeText -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.CONFIRM
         is Command.RoutineSave -> if (isBlockedRequest(c.steps) || isSensitiveText(c.steps)) Level.BLOCKED else Level.SAFE
-        is Command.RoutineDelete, is Command.ListClear -> Level.CONFIRM
+        is Command.RoutineDelete, is Command.ListClear, is Command.FileRename, Command.FilesOrganize -> Level.CONFIRM
+        is Command.FileCreate -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.ReminderAdd -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.ListAdd -> if (isSensitiveText(c.item)) Level.BLOCKED else Level.SAFE
         // A chain is as strict as its strictest step.

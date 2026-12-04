@@ -77,4 +77,8 @@ class Prefs(context: Context) {
     var hiddenNotifApps: Set<String>
         get() = p.getStringSet("hidden_notif_apps", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("hidden_notif_apps", v.toSet()).apply()
+    /** Feature 10: the folder you picked for ULTRON's file manager (a content:// tree URI). */
+    var filesFolder: String
+        get() = p.getString("files_folder", "") ?: ""
+        set(v) = p.edit().putString("files_folder", v).apply()
 }

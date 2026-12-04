@@ -34,6 +34,10 @@ object Confirm {
             "Everything you asked ULTRON to remember is deleted from this phone. This can't be undone."
         is Command.TypeText -> (if (te) "\"${c.text}\" టైప్ చేయనా" else "Type \"${c.text}\" into the open text field") to
             "ULTRON types it into the field that is selected right now. Password fields and banking apps are never typed into. Nothing is sent: YOU press Send."
+        is Command.FileRename -> (if (te) "\"${c.from}\" పేరు \"${c.to}\" గా మార్చనా" else "Rename \"${c.from}\" to \"${c.to}\"") to
+            "Only the name changes, inside your ULTRON folder. Nothing is deleted."
+        Command.FilesOrganize -> (if (te) "నీ ULTRON ఫోల్డర్‌లోని ఫైళ్లను రకం ప్రకారం ఫోల్డర్లలోకి సర్దనా" else "Sort the files in your ULTRON folder into type folders") to
+            "Files at the top of the folder you picked are MOVED into Images, Documents, Audio, Video and Other. Nothing is deleted or overwritten; a file whose name already exists there is skipped."
         is Command.RoutineDelete -> (if (te) "\"${c.name}\" రొటీన్ తొలగించనా" else "Delete the routine \"${c.name}\"") to "The saved steps are deleted from this phone."
         is Command.Chain -> (if (te) "ఈ ${c.steps.size} పనులు చేయనా" else "Do these ${c.steps.size} steps") to
             c.steps.mapIndexed { i, s -> "${i + 1}. ${working(s).removeSuffix("…")}" }.joinToString("\n")
@@ -73,6 +77,13 @@ object Confirm {
         is Command.RoutineRun -> "Running routine ${c.name}…"
         Command.RoutineList -> "Reading routines…"
         is Command.RoutineDelete -> "Deleting routine…"
+        Command.ScreenExplain -> "Thinking about the screen…"
+        is Command.FileFind -> "Searching your folder…"
+        is Command.FileCreate -> "Creating the file…"
+        is Command.FileRead -> "Reading the file…"
+        is Command.FileRename -> "Renaming…"
+        Command.FilesOrganize -> "Sorting files…"
+        Command.FileReport -> "Writing the report…"
         else -> "Working…"
     }
 }
