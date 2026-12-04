@@ -1,0 +1,343 @@
+package com.ultron.app.actions
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.provider.Settings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Calendar
+import kotlin.math.roundToInt
+
+/**
+ * Runs phone actions with normal Android APIs and intents. No root, no shell, no hidden tricks.
+ * Every result says honestly whether ULTRON could check it ([ActionResult.verified]).
+ */
+class ActionExecutor(private val ctx: Context) {
+
+    private fun s(te: Boolean, en: String, tel: String) = if (te) tel else en
+    private fun ok(msg: String, verified: Boolean = true) = ActionResult(true, verified, msg)
+    private fun fail(msg: String) = ActionResult(false, false, msg)
+
+    private fun start(i: Intent): Boolean = try {
+        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    }
+
+    suspend fun run(c: Command, te: Boolean, lastReply: String?, contact: Contact? = null): ActionResult = try {
+        when (c) {
+            is Command.OpenApp -> openApp(c.name, te)
+            is Command.Torch -> torch(c.on, te)
+            is Command.Volume -> volume(c, te)
+            is Command.Alarm -> alarm(c, te)
+            is Command.Timer -> timer(c.seconds, te)
+            is Command.OpenSettings -> settings(c.page, te)
+            is Command.Status -> status(c.what, te)
+            is Command.Search -> search(c.query, te)
+            is Command.CalendarAdd -> calendarAdd(c.title, te)
+            Command.CalendarOpen -> calendarOpen(te)
+            Command.CopyLastReply -> copy(lastReply, te)
+            Command.ReadClipboard -> readClipboard(te)
+            Command.ShareLastReply -> share(lastReply, te)
+            is Command.Call -> dial(contact, te)
+            is Command.Message -> sms(contact, c.text, te)
+            is Command.Blocked -> fail(blockedMessage(te))
+        }
+    } catch (e: Exception) {
+        fail(s(te, "That didn't work: ${e.message ?: "unknown error"}.", "అది పని చేయలేదు: ${e.message ?: ""}"))
+    }
+
+    fun blockedMessage(te: Boolean) = s(
+        te, "I can't help with payments, banking, OTPs or passwords. That's blocked to keep you safe.",
+        "పేమెంట్లు, బ్యాంకింగ్, OTPలు, పాస్‌వర్డ్‌లు నేను చేయను. నీ భద్రత కోసం అవి బ్లాక్ చేయబడ్డాయి.",
+    )
+
+    // ---------- apps ----------
+    fun launcherApps(): List<Pair<String, String>> {
+        val pm = ctx.packageManager
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        return pm.queryIntentActivities(i, 0).map { it.loadLabel(pm).toString() to it.activityInfo.packageName }.distinctBy { it.second }
+    }
+
+    private fun openApp(name: String, te: Boolean): ActionResult {
+        val match = AppMatcher.best(name, launcherApps())
+            ?: return fail(s(te, "I couldn't find an app called \"$name\" on this phone.", "\"$name\" అనే యాప్ ఈ ఫోన్‌లో కనిపించలేదు."))
+        val (label, pkg) = match
+        if (SafetyGate.isFinancePackage(pkg) || SafetyGate.isFinanceName(label)) return fail(blockedMessage(te))
+        if (pkg == ctx.packageName) return ok(s(te, "I'm already open!", "నేను ఇప్పటికే తెరిచే ఉన్నాను!"))
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            ?: return fail(s(te, "$label can't be opened directly.", "$label ని నేరుగా తెరవలేను."))
+        return if (start(intent)) ok(s(te, "Opening $label.", "$label తెరుస్తున్నాను."))
+        else fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు."))
+    }
+
+    // ---------- torch ----------
+    private suspend fun torch(on: Boolean, te: Boolean): ActionResult {
+        val cm = ctx.getSystemService(CameraManager::class.java)
+        val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            ?: return fail(s(te, "This phone has no flashlight I can use.", "ఈ ఫోన్‌లో నేను వాడగలిగే ఫ్లాష్‌లైట్ లేదు."))
+        val done = CompletableDeferred<Boolean>()
+        val cb = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                if (cameraId == id && enabled == on) done.complete(true)
+            }
+            override fun onTorchModeUnavailable(cameraId: String) {
+                if (cameraId == id) done.complete(false)
+            }
+        }
+        cm.registerTorchCallback(cb, Handler(Looper.getMainLooper()))
+        try {
+            cm.setTorchMode(id, on)
+            val verified = withTimeoutOrNull(1500) { done.await() }
+            return when (verified) {
+                true -> ok(s(te, if (on) "Flashlight is on." else "Flashlight is off.", if (on) "టార్చ్ ఆన్ అయింది." else "టార్చ్ ఆఫ్ అయింది."))
+                false -> fail(s(te, "The flashlight is busy (maybe the camera is open).", "టార్చ్ ఇప్పుడు అందుబాటులో లేదు (కెమెరా వాడుతున్నారేమో)."))
+                null -> ActionResult(true, false, s(te, "I switched the flashlight, but couldn't confirm it.", "టార్చ్ మార్చాను, కానీ నిర్ధారించలేకపోయాను."))
+            }
+        } finally {
+            cm.unregisterTorchCallback(cb)
+        }
+    }
+
+    // ---------- volume ----------
+    private fun volume(c: Command.Volume, te: Boolean): ActionResult {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        if (am.isVolumeFixed) return fail(s(te, "This phone doesn't let apps change the volume.", "ఈ ఫోన్‌లో యాప్‌లు వాల్యూమ్ మార్చలేవు."))
+        val st = AudioManager.STREAM_MUSIC
+        val max = am.getStreamMaxVolume(st)
+        val before = am.getStreamVolume(st)
+        when (c.op) {
+            VolumeOp.UP -> am.adjustStreamVolume(st, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            VolumeOp.DOWN -> am.adjustStreamVolume(st, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            VolumeOp.MUTE -> am.adjustStreamVolume(st, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            VolumeOp.UNMUTE -> am.adjustStreamVolume(st, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+            VolumeOp.MAX -> am.setStreamVolume(st, max, AudioManager.FLAG_SHOW_UI)
+            VolumeOp.SET -> am.setStreamVolume(st, ((c.percent ?: 50) * max / 100.0).roundToInt(), AudioManager.FLAG_SHOW_UI)
+        }
+        val after = am.getStreamVolume(st)
+        val muted = am.isStreamMute(st)
+        val pct = (after * 100.0 / max).roundToInt()
+        return when {
+            c.op == VolumeOp.MUTE -> if (muted || after == 0) ok(s(te, "Media is muted.", "మీడియా మ్యూట్ అయింది.")) else fail(s(te, "I couldn't mute it.", "మ్యూట్ చేయలేకపోయాను."))
+            c.op == VolumeOp.UP && after == before && before == max -> ok(s(te, "Volume is already at maximum.", "వాల్యూమ్ ఇప్పటికే గరిష్టంగా ఉంది."))
+            c.op == VolumeOp.DOWN && after == before && before == 0 -> ok(s(te, "Volume is already at zero.", "వాల్యూమ్ ఇప్పటికే సున్నా."))
+            (c.op == VolumeOp.UP || c.op == VolumeOp.DOWN) && after == before ->
+                fail(s(te, "The volume didn't change (Do Not Disturb or a system limit may block it).", "వాల్యూమ్ మారలేదు."))
+            else -> ok(s(te, "Media volume is now $pct%.", "మీడియా వాల్యూమ్ ఇప్పుడు $pct%."))
+        }
+    }
+
+    // ---------- alarm & timer ----------
+    fun timeText(h: Int, m: Int): String {
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "%d:%02d %s".format(h12, m, if (h < 12) "AM" else "PM")
+    }
+
+    private suspend fun alarm(c: Command.Alarm, te: Boolean): ActionResult {
+        val i = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, c.hour).putExtra(AlarmClock.EXTRA_MINUTES, c.minute)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        c.label?.let { i.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+        val time = timeText(c.hour, c.minute)
+        if (!start(i)) return fail(s(te, "I couldn't find a Clock app that accepts alarms.", "అలారం పెట్టే క్లాక్ యాప్ కనిపించలేదు."))
+        // Verify: Android reports the next alarm. If it matches, the alarm really exists.
+        repeat(6) {
+            delay(500)
+            val next = ctx.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime
+            if (next != null) {
+                val cal = Calendar.getInstance().apply { timeInMillis = next }
+                if (cal.get(Calendar.HOUR_OF_DAY) == c.hour && cal.get(Calendar.MINUTE) == c.minute) {
+                    return ok(s(te, "Alarm set for $time. I checked: it's saved in your Clock.", "$time కి అలారం పెట్టాను. క్లాక్‌లో ఉందని చూశాను."))
+                }
+            }
+        }
+        return ActionResult(true, false, s(te,
+            "I asked the Clock app to set an alarm for $time, but I couldn't confirm it. Please check the Clock app.",
+            "$time కి అలారం పెట్టమని క్లాక్ యాప్‌ని అడిగాను, కానీ నిర్ధారించలేకపోయాను. క్లాక్ యాప్‌లో చూడు."))
+    }
+
+    private fun timer(sec: Int, te: Boolean): ActionResult {
+        val i = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, sec).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        val text = when {
+            sec >= 3600 -> "${sec / 3600} h ${(sec % 3600) / 60} min"
+            sec >= 60 -> "${sec / 60} min${if (sec % 60 > 0) " ${sec % 60} s" else ""}"
+            else -> "$sec s"
+        }
+        return if (start(i)) ActionResult(true, false, s(te,
+            "I asked the Clock app to start a $text timer. Android doesn't let me check timers, so glance at the Clock app.",
+            "$text టైమర్ పెట్టమని క్లాక్ యాప్‌ని అడిగాను. టైమర్‌ని నేను చెక్ చేయలేను, క్లాక్ యాప్‌లో చూడు."))
+        else fail(s(te, "I couldn't find a Clock app that accepts timers.", "టైమర్ పెట్టే క్లాక్ యాప్ కనిపించలేదు."))
+    }
+
+    // ---------- settings ----------
+    private fun settings(p: SettingsPage, te: Boolean): ActionResult {
+        val action = when (p) {
+            SettingsPage.WIFI -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            SettingsPage.MOBILE_DATA -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_DATA_ROAMING_SETTINGS
+            SettingsPage.BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
+            SettingsPage.DISPLAY -> Settings.ACTION_DISPLAY_SETTINGS
+            SettingsPage.SOUND -> Settings.ACTION_SOUND_SETTINGS
+            SettingsPage.BATTERY -> Settings.ACTION_BATTERY_SAVER_SETTINGS
+            SettingsPage.APPS -> Settings.ACTION_APPLICATION_SETTINGS
+            SettingsPage.LOCATION -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            SettingsPage.NOTIFICATIONS -> Settings.ACTION_SETTINGS
+            SettingsPage.AIRPLANE -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            SettingsPage.MAIN -> Settings.ACTION_SETTINGS
+        }
+        if (!start(Intent(action)) && !start(Intent(Settings.ACTION_SETTINGS))) return fail(s(te, "I couldn't open Settings.", "సెట్టింగ్స్ తెరవలేకపోయాను."))
+        val toggleNote = when (p) {
+            SettingsPage.WIFI, SettingsPage.BLUETOOTH, SettingsPage.MOBILE_DATA, SettingsPage.AIRPLANE, SettingsPage.LOCATION ->
+                s(te, " Android doesn't let apps switch this themselves, so tap the switch there.", " దీన్ని యాప్‌లు స్వయంగా మార్చలేవు, అక్కడ స్విచ్ నొక్కు.")
+            else -> ""
+        }
+        return ok(s(te, "Opened ${p.label} settings.", "${p.label} సెట్టింగ్స్ తెరిచాను.") + toggleNote)
+    }
+
+    // ---------- device status ----------
+    private fun status(k: StatusKind, te: Boolean): ActionResult {
+        val fs = StatFs(Environment.getDataDirectory().path)
+        val free = fs.availableBytes / 1_000_000_000.0
+        val total = fs.totalBytes / 1_000_000_000.0
+        val storage = s(te, "%.1f GB free of %.0f GB".format(free, total), "%.0f GBలో %.1f GB ఖాళీ".format(total, free))
+        val android = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}"
+        val bm = ctx.getSystemService(BatteryManager::class.java)
+        val battery = s(te, "battery ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%${if (bm.isCharging) ", charging" else ""}",
+            "బ్యాటరీ ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%")
+        return ok(when (k) {
+            StatusKind.STORAGE -> s(te, "Storage: $storage.", "స్టోరేజ్: $storage.")
+            StatusKind.ANDROID -> s(te, "This is $android.", "ఇది $android.")
+            StatusKind.BATTERY -> battery.replaceFirstChar { it.uppercase() } + "."
+            StatusKind.ALL -> "$android. ${storage.replaceFirstChar { it.uppercase() }}, $battery."
+        })
+    }
+
+    // ---------- search & calendar ----------
+    private fun search(q: String, te: Boolean): ActionResult {
+        val opened = start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q)) ||
+            start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
+        return if (opened) ok(s(te, "Searching for \"$q\". Your search app sends this query to the web.", "\"$q\" కోసం వెతుకుతున్నాను."))
+        else fail(s(te, "I couldn't find a browser or search app.", "బ్రౌజర్ కనిపించలేదు."))
+    }
+
+    private fun calendarAdd(title: String, te: Boolean): ActionResult {
+        val i = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
+        if (title.isNotBlank()) i.putExtra(CalendarContract.Events.TITLE, title)
+        return if (start(i)) ActionResult(true, false, s(te,
+            "Opened your calendar with a new event${if (title.isNotBlank()) " \"$title\"" else ""}. Pick the time and tap Save. Nothing is saved until you do.",
+            "క్యాలెండర్‌లో కొత్త ఈవెంట్ తెరిచాను. సమయం ఎంచుకుని Save నొక్కు."))
+        else fail(s(te, "I couldn't find a calendar app.", "క్యాలెండర్ యాప్ కనిపించలేదు."))
+    }
+
+    private fun calendarOpen(te: Boolean): ActionResult {
+        val uri = Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")
+        return if (start(Intent(Intent.ACTION_VIEW, uri))) ok(s(te, "Opened your calendar.", "క్యాలెండర్ తెరిచాను."))
+        else fail(s(te, "I couldn't find a calendar app.", "క్యాలెండర్ యాప్ కనిపించలేదు."))
+    }
+
+    // ---------- clipboard & share ----------
+    private fun copy(text: String?, te: Boolean): ActionResult {
+        if (text.isNullOrBlank()) return fail(s(te, "There's no answer to copy yet.", "కాపీ చేయడానికి ఇంకా జవాబు లేదు."))
+        val cb = ctx.getSystemService(ClipboardManager::class.java)
+        cb.setPrimaryClip(ClipData.newPlainText("ULTRON", text))
+        val back = cb.primaryClip?.getItemAt(0)?.text?.toString()
+        return if (back == text) ok(s(te, "Copied my last answer.", "నా చివరి జవాబు కాపీ చేశాను."))
+        else ActionResult(true, false, s(te, "I copied it, but couldn't read it back to check.", "కాపీ చేశాను, కానీ చెక్ చేయలేకపోయాను."))
+    }
+
+    private fun readClipboard(te: Boolean): ActionResult {
+        val cb = ctx.getSystemService(ClipboardManager::class.java)
+        val clip = cb.primaryClip ?: return ok(s(te, "Your clipboard is empty.", "క్లిప్‌బోర్డ్ ఖాళీగా ఉంది."))
+        val sensitive = clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+        val text = clip.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+        if (sensitive || SafetyGate.isSensitiveText(text)) {
+            return ok(s(te, "Your clipboard has something private (like a code or password), so I won't read it out.",
+                "క్లిప్‌బోర్డ్‌లో ప్రైవేట్ విషయం ఉంది, అందుకే చదవను."))
+        }
+        if (text.isBlank()) return ok(s(te, "Your clipboard has no text.", "క్లిప్‌బోర్డ్‌లో టెక్స్ట్ లేదు."))
+        return ok(s(te, "Your clipboard says: ", "క్లిప్‌బోర్డ్‌లో ఉంది: ") + text.take(200))
+    }
+
+    private fun share(text: String?, te: Boolean): ActionResult {
+        if (text.isNullOrBlank()) return fail(s(te, "There's no answer to share yet.", "షేర్ చేయడానికి ఇంకా జవాబు లేదు."))
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        return if (start(Intent.createChooser(send, "Share ULTRON's answer"))) {
+            ActionResult(true, false, s(te, "Opened the share menu. You choose where it goes.", "షేర్ మెనూ తెరిచాను. ఎక్కడికి పంపాలో నువ్వే ఎంచుకో."))
+        } else fail(s(te, "I couldn't open the share menu.", "షేర్ మెనూ తెరవలేకపోయాను."))
+    }
+
+    // ---------- calls & messages (M8): you always press Call / Send yourself ----------
+    fun hasContactsPermission() = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    /** A typed number, or a contact match. Returns null if nothing found. Needs Contacts permission for names. */
+    suspend fun findContact(who: String): Contact? = withContext(Dispatchers.IO) {
+        val digits = who.filter { it.isDigit() || it == '+' }
+        if (digits.count { it.isDigit() } >= 3) return@withContext Contact(digits, digits)
+        if (!hasContactsPermission()) return@withContext null
+        val names = (listOf(who) + (FAMILY[who.trim()] ?: emptyList())).distinct()
+        for (n in names) {
+            val found = mutableListOf<Contact>()
+            ctx.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?", arrayOf("%$n%"), null,
+            )?.use { cur -> while (cur.moveToNext() && found.size < 20) found += Contact(cur.getString(0) ?: "", cur.getString(1) ?: "") }
+            val best = found.firstOrNull { it.name.equals(n, ignoreCase = true) } ?: found.minByOrNull { it.name.length }
+            if (best != null && best.number.isNotBlank()) return@withContext best
+        }
+        null
+    }
+
+    private fun dial(c: Contact?, te: Boolean): ActionResult {
+        c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
+        return if (start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(c.number))))) {
+            ActionResult(true, false, s(te, "Opened the dialer with ${c.name}'s number. Press the call button to call. I never call by myself.",
+                "${c.name} నంబర్‌తో డయలర్ తెరిచాను. కాల్ చేయడానికి కాల్ బటన్ నొక్కు."))
+        } else fail(s(te, "I couldn't open the dialer.", "డయలర్ తెరవలేకపోయాను."))
+    }
+
+    private fun sms(c: Contact?, text: String, te: Boolean): ActionResult {
+        c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
+        if (SafetyGate.isSensitiveText(text)) return fail(blockedMessage(te))
+        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(c.number))).putExtra("sms_body", text)
+        return if (start(i)) ActionResult(true, false, s(te, "Opened your messages with the text ready for ${c.name}. Press Send to send it. I never send by myself.",
+            "${c.name} కి మెసేజ్ సిద్ధం చేశాను. పంపడానికి Send నొక్కు."))
+        else fail(s(te, "I couldn't find a messaging app.", "మెసేజ్ యాప్ కనిపించలేదు."))
+    }
+
+    companion object {
+        /** Family words people say in Telugu/English → names often saved in contacts. */
+        val FAMILY = mapOf(
+            "అమ్మ" to listOf("amma", "mom", "mummy", "mother"), "amma" to listOf("mom", "mummy", "mother"),
+            "నాన్న" to listOf("nanna", "dad", "daddy", "father"), "nanna" to listOf("dad", "daddy", "father"),
+            "అన్న" to listOf("anna", "brother"), "అక్క" to listOf("akka", "sister"), "తమ్ముడు" to listOf("tammudu"), "చెల్లి" to listOf("chelli"),
+            "mom" to listOf("amma", "mummy", "mother"), "dad" to listOf("nanna", "daddy", "father"),
+        )
+    }
+}

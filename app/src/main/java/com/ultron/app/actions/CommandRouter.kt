@@ -1,0 +1,203 @@
+package com.ultron.app.actions
+
+/**
+ * Offline command router: turns what you said (English or Telugu) into a [Command], or null for normal chat.
+ * Pure Kotlin with no internet and no AI. It never runs text as code or shell commands; it only matches phrases.
+ */
+object CommandRouter {
+
+    fun parse(raw: String): Command? {
+        val t = normalise(raw)
+        if (t.isEmpty()) return null
+        // Payments, banking, OTPs, passwords: always blocked, before anything else.
+        if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
+
+        torch(t)?.let { return it }
+        volume(t)?.let { return it }
+        timer(t)?.let { return it }
+        alarm(t)?.let { return it }
+        settings(t)?.let { return it }
+        status(t)?.let { return it }
+        clipboard(t)?.let { return it }
+        calendar(t)?.let { return it }
+        callOrMessage(t)?.let { return it }
+        search(t)?.let { return it }
+        openApp(t)?.let { return it }
+        return null
+    }
+
+    // ---------- helpers ----------
+    private val FILLER = Regex("^(?:(?:hey |hi |ok |okay )?(?:ultron|sonu)[, ]+)?(?:please |pls |can you |could you |will you |would you |kindly )*")
+
+    fun normalise(s: String) = s.lowercase().trim()
+        .replace(Regex("[!.?,]+$"), "")
+        .replace(Regex("\\s+"), " ")
+        .replace(FILLER, "")
+        .removeSuffix(" please")
+        .trim()
+
+    private fun has(t: String, vararg words: String) = words.any { w ->
+        if (w.all { it.code < 128 }) Regex("(^|[^a-z])" + Regex.escape(w) + "([^a-z]|$)").containsMatchIn(t) else t.contains(w)
+    }
+
+    private fun looksLikeRequest(t: String) = has(
+        t, "open", "send", "pay", "transfer", "read", "tell", "show", "what", "share", "copy", "enter", "type", "give",
+        "చెప్పు", "పంపు", "ఓపెన్", "చూపించు", "చదువు",
+    ) || t.split(" ").size <= 4
+
+    private val TE_OPEN = listOf("ఓపెన్ చేయి", "ఓపెన్ చెయ్యి", "ఓపెన్ చేయండి", "ఓపెన్", "తెరువు", "తెరవండి", "open cheyyi", "open chey")
+
+    // ---------- torch ----------
+    private fun torch(t: String): Command? {
+        if (!has(t, "torch", "flashlight", "flash light", "flash", "టార్చ్", "ఫ్లాష్", "లైట్")) return null
+        if (has(t, "light") && !has(t, "flash", "torch") && !has(t, "turn", "switch", "on", "off")) return null
+        val off = has(t, "off", "ఆఫ్", "ఆపు", "ఆపేయి", "disable", "stop")
+        val on = has(t, "on", "ఆన్", "వేయి", "enable", "start") || !off
+        return Command.Torch(on && !off)
+    }
+
+    // ---------- volume ----------
+    private fun volume(t: String): Command? {
+        if (!has(t, "volume", "sound", "louder", "quieter", "mute", "unmute", "వాల్యూమ్", "సౌండ్", "శబ్దం")) return null
+        if (has(t, "settings", "సెట్టింగ్స్")) return null
+        val pct = Regex("(\\d{1,3})\\s*(%|percent|శాతం)?").find(t)?.groupValues?.get(1)?.toIntOrNull()
+        return when {
+            has(t, "unmute", "అన్‌మ్యూట్") -> Command.Volume(VolumeOp.UNMUTE)
+            has(t, "mute", "silent", "మ్యూట్") -> Command.Volume(VolumeOp.MUTE)
+            has(t, "max", "maximum", "full", "ఫుల్") -> Command.Volume(VolumeOp.MAX)
+            pct != null && pct in 0..100 -> Command.Volume(VolumeOp.SET, pct)
+            has(t, "up", "increase", "raise", "louder", "more", "పెంచు", "పెంచండి", "ఎక్కువ") -> Command.Volume(VolumeOp.UP)
+            has(t, "down", "decrease", "lower", "reduce", "quieter", "less", "తగ్గించు", "తగ్గించండి", "తక్కువ") -> Command.Volume(VolumeOp.DOWN)
+            else -> null
+        }
+    }
+
+    // ---------- numbers ----------
+    private val NUM = mapOf(
+        "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
+        "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12, "fifteen" to 15, "twenty" to 20, "twenty five" to 25,
+        "thirty" to 30, "forty" to 40, "forty five" to 45, "fifty" to 50, "sixty" to 60, "ninety" to 90,
+        "ఒక" to 1, "ఒకటి" to 1, "రెండు" to 2, "మూడు" to 3, "నాలుగు" to 4, "ఐదు" to 5, "ఆరు" to 6, "ఏడు" to 7, "ఎనిమిది" to 8,
+        "తొమ్మిది" to 9, "పది" to 10, "పదిహేను" to 15, "ఇరవై" to 20, "ముప్పై" to 30, "నలభై" to 40, "యాభై" to 50, "అరవై" to 60,
+    )
+    private val NUM_WORDS = NUM.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+    private fun num(s: String): Int? = s.trim().toIntOrNull() ?: NUM[s.trim()]
+
+    // ---------- timer ----------
+    private fun timer(t: String): Command? {
+        if (!has(t, "timer", "countdown", "టైమర్")) return null
+        if (has(t, "half an hour", "అరగంట")) return Command.Timer(30 * 60)
+        val unit = "(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|గంటలు|గంట|గంటల|నిమిషాలు|నిమిషాల|నిమిషం|సెకన్లు|సెకన్ల|సెకను)"
+        var total = 0
+        Regex("(\\d+|$NUM_WORDS)\\s*$unit(?![a-z])").findAll(t).forEach { m ->
+            val n = num(m.groupValues[1]) ?: return@forEach
+            val u = m.groupValues[2]
+            total += when {
+                u.startsWith("h") || u.startsWith("గంట") -> n * 3600
+                u.startsWith("m") || u.startsWith("నిమి") -> n * 60
+                else -> n
+            }
+        }
+        if (total == 0) Regex("(\\d+)").find(t)?.groupValues?.get(1)?.toIntOrNull()?.let { total = it * 60 } // "timer 5" = minutes
+        return if (total in 1..(24 * 3600)) Command.Timer(total) else null
+    }
+
+    // ---------- alarm ----------
+    private fun alarm(t: String): Command? {
+        if (!has(t, "alarm", "wake me", "అలారం", "అలారమ్", "లేపు")) return null
+        val m = Regex("(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?)?").find(t) ?: return null
+        var h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].toIntOrNull() ?: 0
+        val ap = m.groupValues[3].replace(Regex("[.\\s]"), "")
+        val pm = ap == "pm" || has(t, "evening", "night", "afternoon", "tonight", "సాయంత్రం", "రాత్రి", "మధ్యాహ్నం")
+        val am = ap == "am" || has(t, "morning", "ఉదయం", "పొద్దున", "తెల్లవారు")
+        if (h > 23 || min > 59) return null
+        if (h <= 12) {
+            if (pm && h < 12) h += 12
+            if (am && h == 12) h = 0
+        }
+        val label = Regex("(?:called|named|for|to) ([a-z ]{3,30})$").find(t)?.groupValues?.get(1)?.takeIf { !it.contains(Regex("\\d|am|pm")) }
+        return Command.Alarm(h, min, label?.trim())
+    }
+
+    // ---------- settings ----------
+    private fun settings(t: String): Command? {
+        val wantsSettings = has(t, "settings", "setting", "సెట్టింగ్స్", "సెట్టింగ్")
+        val toggle = has(t, "turn on", "turn off", "switch on", "switch off", "enable", "disable", "ఆన్", "ఆఫ్")
+        val page = when {
+            has(t, "wifi", "wi-fi", "wi fi", "వైఫై") -> SettingsPage.WIFI
+            has(t, "bluetooth", "బ్లూటూత్") -> SettingsPage.BLUETOOTH
+            has(t, "mobile data", "data", "internet", "డేటా") && (wantsSettings || toggle) -> SettingsPage.MOBILE_DATA
+            has(t, "airplane", "aeroplane", "flight mode") -> SettingsPage.AIRPLANE
+            has(t, "location", "gps", "లొకేషన్") && (wantsSettings || toggle) -> SettingsPage.LOCATION
+            has(t, "display", "brightness", "బ్రైట్‌నెస్") && (wantsSettings || toggle || has(t, "open", "change")) -> SettingsPage.DISPLAY
+            has(t, "sound settings", "ringtone") -> SettingsPage.SOUND
+            has(t, "battery settings", "battery saver") -> SettingsPage.BATTERY
+            has(t, "notification settings") -> SettingsPage.NOTIFICATIONS
+            has(t, "app settings", "apps settings") -> SettingsPage.APPS
+            wantsSettings && (has(t, "open", "show", "go to") || t == "settings" || t.contains("ఓపెన్")) -> SettingsPage.MAIN
+            else -> null
+        } ?: return null
+        return Command.OpenSettings(page)
+    }
+
+    // ---------- device status ----------
+    private fun status(t: String): Command? = when {
+        has(t, "storage", "space left", "free space", "memory left", "స్టోరేజ్") -> Command.Status(StatusKind.STORAGE)
+        has(t, "android version", "which android", "os version", "ఆండ్రాయిడ్ వెర్షన్") -> Command.Status(StatusKind.ANDROID)
+        has(t, "device status", "phone status", "system status", "ఫోన్ స్టేటస్") -> Command.Status(StatusKind.ALL)
+        else -> null
+    }
+
+    // ---------- clipboard & share ----------
+    private fun clipboard(t: String): Command? = when {
+        has(t, "clipboard", "క్లిప్‌బోర్డ్") && has(t, "read", "what", "show", "tell", "చదువు", "ఏముంది") -> Command.ReadClipboard
+        has(t, "copy that", "copy it", "copy this", "copy your answer", "copy the answer", "copy last reply", "copy reply", "కాపీ") ->
+            Command.CopyLastReply
+        has(t, "share that", "share it", "share this", "share your answer", "share the answer", "share reply", "షేర్") ->
+            Command.ShareLastReply
+        else -> null
+    }
+
+    // ---------- calendar ----------
+    private fun calendar(t: String): Command? {
+        if (!has(t, "calendar", "event", "meeting", "క్యాలెండర్")) return null
+        Regex("(?:add|create|new|schedule|put)\\s+(?:an?\\s+)?(?:event|meeting|reminder)?\\s*(?:called|named|for|about)?\\s*(.*?)\\s*(?:to|in|on)?\\s*(?:my\\s+)?(?:calendar)?$")
+            .find(t)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() && has(t, "add", "create", "new", "schedule", "put") }
+            ?.let { return Command.CalendarAdd(it.replaceFirstChar { c -> c.uppercase() }) }
+        if (has(t, "add", "create", "schedule")) return Command.CalendarAdd("")
+        return if (has(t, "calendar", "క్యాలెండర్")) Command.CalendarOpen else null
+    }
+
+    // ---------- calls and messages (M8: always confirmed, you press Call/Send yourself) ----------
+    private fun callOrMessage(t: String): Command? {
+        Regex("^(?:call|phone|dial|ring)\\s+(.+)$").find(t)?.let { return Command.Call(it.groupValues[1].removePrefix("to ").trim()) }
+        Regex("^(.+?)\\s*(?:కి|కు)?\\s*(?:కాల్ చేయి|కాల్ చెయ్యి|ఫోన్ చేయి|call cheyyi|call chey)$").find(t)?.let { return Command.Call(it.groupValues[1].trim()) }
+        Regex("^(?:send\\s+)?(?:a\\s+)?(?:message|text|sms|msg)\\s+(?:to\\s+)?(\\S+(?:\\s\\S+)?)\\s+(?:saying|that|:)\\s*(.+)$").find(t)?.let {
+            return Command.Message(it.groupValues[1].trim(), it.groupValues[2].trim())
+        }
+        Regex("^(?:text|message|tell)\\s+(\\S+)\\s+(?:that\\s+)?(.+)$").find(t)?.takeIf { has(t, "text", "message") }?.let {
+            return Command.Message(it.groupValues[1].trim(), it.groupValues[2].trim())
+        }
+        return null
+    }
+
+    // ---------- search ----------
+    private fun search(t: String): Command? {
+        Regex("^(?:search(?: for| the web for| google for)?|google|look up|find online)\\s+(.+)$").find(t)?.let { return Command.Search(it.groupValues[1]) }
+        Regex("^(.+?)\\s*(?:గురించి)?\\s*(?:వెతుకు|వెతకండి|సెర్చ్ చేయి|సెర్చ్ చెయ్యి|search cheyyi)$").find(t)?.let { return Command.Search(it.groupValues[1]) }
+        return null
+    }
+
+    // ---------- open app ----------
+    private fun openApp(t: String): Command? {
+        Regex("^(?:open|launch|start|run|go to)\\s+(?:the\\s+)?(.+?)(?:\\s+app)?$").find(t)?.let { return Command.OpenApp(it.groupValues[1].trim()) }
+        for (v in TE_OPEN) {
+            if (t.endsWith(v)) {
+                val name = t.removeSuffix(v).trim().removeSuffix("ని").removeSuffix(" app").removeSuffix(" యాప్").trim()
+                if (name.isNotEmpty()) return Command.OpenApp(name)
+            }
+        }
+        return null
+    }
+}

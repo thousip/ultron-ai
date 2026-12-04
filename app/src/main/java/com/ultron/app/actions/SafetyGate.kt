@@ -1,0 +1,56 @@
+package com.ultron.app.actions
+
+/**
+ * Sorts every action into SAFE (runs now), CONFIRM (you must say yes first) or BLOCKED (never runs).
+ * Payments, banking, OTPs and passwords are always blocked (decision of 2026-12-04).
+ */
+object SafetyGate {
+    enum class Level { SAFE, CONFIRM, BLOCKED }
+
+    fun level(c: Command): Level = when (c) {
+        is Command.Blocked -> Level.BLOCKED
+        is Command.OpenApp -> if (isFinanceName(c.name)) Level.BLOCKED else Level.SAFE
+        is Command.Alarm, is Command.Call, is Command.Message -> Level.CONFIRM
+        is Command.Search -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
+        else -> Level.SAFE
+    }
+
+    private val FINANCE_WORDS = listOf(
+        "pay", "payment", "upi", "bank", "banking", "wallet", "paytm", "phonepe", "gpay", "google pay", "bhim", "netbanking",
+        "credit card", "debit card", "cvv", "loan", "money transfer", "send money", "transfer money", "yono", "imobile",
+        "పేమెంట్", "బ్యాంక్", "డబ్బు పంపు", "యూపీఐ",
+    )
+    private val SECRET_WORDS = listOf(
+        "otp", "one time password", "password", "passcode", "pin", "cvv", "verification code", "security code", "2fa",
+        "పాస్‌వర్డ్", "పాస్వర్డ్", "ఓటీపీ", "పిన్",
+    )
+
+    /** Known payment / banking app packages. Opening these is blocked. */
+    val FINANCE_PACKAGES = setOf(
+        "com.phonepe.app", "net.one97.paytm", "com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp",
+        "com.sbi.lotusintouch", "com.sbi.SBIFreedomPlus", "com.snapwork.hdfc", "com.csam.icici.bank.imobile",
+        "com.axis.mobile", "com.msf.kbank.mobile", "com.amazon.mShop.android.shopping.pay", "com.mobikwik_new",
+        "com.freecharge.android", "com.whatsapp.payments", "com.cred.club", "com.dreamplug.androidapp",
+    )
+
+    private fun hasWord(text: String, words: List<String>): Boolean {
+        val t = text.lowercase()
+        return words.any { w ->
+            if (w.all { it.code < 128 }) Regex("(^|[^a-z])" + Regex.escape(w) + "([^a-z]|$)").containsMatchIn(t) else t.contains(w)
+        }
+    }
+
+    fun isFinanceName(name: String) = hasWord(name, FINANCE_WORDS)
+
+    fun isFinancePackage(pkg: String) = pkg in FINANCE_PACKAGES ||
+        Regex("(bank|upi|wallet|\\.pay(ments?)?$|paisa|netbanking)").containsMatchIn(pkg.lowercase())
+
+    /** True if a request is about payments, banking, OTPs or passwords. */
+    fun isBlockedRequest(text: String) = hasWord(text, FINANCE_WORDS) || hasWord(text, SECRET_WORDS)
+
+    /** True if text looks like an OTP, password or card number, so ULTRON won't read it aloud or send it anywhere. */
+    fun isSensitiveText(text: String): Boolean =
+        hasWord(text, SECRET_WORDS) ||
+            Regex("(^|\\D)\\d{4,8}(\\D|$)").containsMatchIn(text) && hasWord(text, listOf("code", "otp", "verify", "verification", "కోడ్")) ||
+            Regex("\\b(?:\\d[ -]?){13,19}\\b").containsMatchIn(text)
+}

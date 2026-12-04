@@ -45,7 +45,7 @@ class CompanionBrainTest {
 
     @Test fun phoneControlIsNotFaked() {
         val r = CompanionBrain.reply("open youtube", device, false)
-        assertTrue(r.text.contains("can't control the phone yet"))
+        assertTrue(r.text.contains("can't do that one yet"))
     }
 
     @Test fun repliesCarryCategories() {

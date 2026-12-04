@@ -8,6 +8,13 @@ import android.os.BatteryManager
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ultron.app.actions.ActionExecutor
+import com.ultron.app.actions.Command
+import com.ultron.app.actions.CommandRouter
+import com.ultron.app.actions.Confirm
+import com.ultron.app.actions.Contact
+import com.ultron.app.actions.SafetyGate
+import com.ultron.app.anim.ReplyCategory
 import com.ultron.app.brain.CompanionBrain
 import com.ultron.app.character.CharacterRepository
 import com.ultron.app.character.ToonFilter
@@ -32,6 +39,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val repo = CharacterRepository(app)
     private val history = ConversationStore(app)
+    private val actions = ActionExecutor(app)
     private val _ui = MutableStateFlow(
         UiState(
             muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech, selectedId = prefs.selectedCharacter,
@@ -158,21 +166,107 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isEmpty()) return
         val userTe = CompanionBrain.isTelugu(text)
         val question = CompanionBrain.isQuestion(text)
+        val lastAnswer = _ui.value.lastReply?.text
         addMessage(ChatMessage(Role.USER, text, System.currentTimeMillis(), userTe))
-        moodJob?.cancel()
-        _ui.update { it.copy(state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
-        viewModelScope.launch {
-            delay(450)
-            val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
-            addMessage(ChatMessage(Role.ULTRON, reply.text, System.currentTimeMillis(), reply.telugu))
-            _ui.update { it.copy(state = reply.mood, cue = AnimCue(it.cue.seq + 1, reply.category, question)) }
-            if (_ui.value.muted) {
-                settleToIdle(3500)
-            } else {
-                val err = speechOut.speak(reply.text, reply.telugu)
-                if (err != null) { showMessage(err); settleToIdle(3500) }
+        // A yes/no answer to a waiting confirmation.
+        if (_ui.value.pendingAction != null) {
+            when {
+                Confirm.isYes(text) -> return confirmAction()
+                Confirm.isNo(text) -> return cancelAction()
             }
         }
+        moodJob?.cancel()
+        _ui.update { it.copy(state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
+        val cmd = CommandRouter.parse(text)
+        viewModelScope.launch {
+            if (cmd != null) {
+                delay(250)
+                runCommand(cmd, userTe, question, lastAnswer)
+            } else {
+                delay(450)
+                val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
+                respond(reply.text, reply.telugu, reply.mood, reply.category, question)
+            }
+        }
+    }
+
+    /** ULTRON says something: added to history, shown with a fitting animation, and spoken unless muted. */
+    private fun respond(text: String, te: Boolean, mood: CharacterState, category: ReplyCategory, question: Boolean = false) {
+        addMessage(ChatMessage(Role.ULTRON, text, System.currentTimeMillis(), te))
+        _ui.update { it.copy(state = mood, cue = AnimCue(it.cue.seq + 1, category, question)) }
+        if (_ui.value.muted) {
+            settleToIdle(3500)
+        } else {
+            val err = speechOut.speak(text, te)
+            if (err != null) { showMessage(err); settleToIdle(3500) }
+        }
+    }
+
+    // ---------- M3 phone actions ----------
+    private var retryAfterPermission: (() -> Unit)? = null
+
+    private suspend fun runCommand(cmd: Command, te: Boolean, question: Boolean, lastAnswer: String?) {
+        when (SafetyGate.level(cmd)) {
+            SafetyGate.Level.BLOCKED -> respond(actions.blockedMessage(te), te, CharacterState.EXPLAINING, ReplyCategory.BLOCKED)
+            SafetyGate.Level.SAFE -> execute(cmd, te, lastAnswer, null, question)
+            SafetyGate.Level.CONFIRM -> {
+                var contact: Contact? = null
+                val who = (cmd as? Command.Call)?.who ?: (cmd as? Command.Message)?.who
+                if (who != null) {
+                    contact = actions.findContact(who)
+                    if (contact == null) {
+                        if (!actions.hasContactsPermission() && who.count { it.isDigit() } < 3) {
+                            retryAfterPermission = { viewModelScope.launch { runCommand(cmd, te, question, lastAnswer) } }
+                            _ui.update { it.copy(permissionRequest = android.Manifest.permission.READ_CONTACTS) }
+                            respond(
+                                if (te) "$who ని వెతకడానికి కాంటాక్ట్స్ చదవడానికి అనుమతి కావాలి." else
+                                    "To find $who, I need permission to read your contacts. They stay on this phone.",
+                                te, CharacterState.EXPLAINING, ReplyCategory.CONFIRM,
+                            )
+                        } else {
+                            respond(if (te) "$who కాంటాక్ట్స్‌లో కనిపించలేదు." else "I couldn't find $who in your contacts.",
+                                te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+                        }
+                        return
+                    }
+                }
+                val p = Confirm.describe(cmd, contact, te, actions::timeText)
+                _ui.update { it.copy(pendingAction = PendingAction(cmd, p.first, p.second, contact, te, lastAnswer)) }
+                respond(
+                    if (te) "${p.first}? అవును అని చెప్పు లేదా Confirm నొక్కు." else "${p.first}? Say yes or tap Confirm.",
+                    te, CharacterState.EXPLAINING, ReplyCategory.CONFIRM,
+                )
+            }
+        }
+    }
+
+    private suspend fun execute(cmd: Command, te: Boolean, lastAnswer: String?, contact: Contact?, question: Boolean = false) {
+        _ui.update { it.copy(state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1)) }
+        val r = actions.run(cmd, te, lastAnswer, contact)
+        respond(
+            r.message, te, if (r.success) CharacterState.SUCCESS else CharacterState.ERROR,
+            if (r.success) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED, question,
+        )
+    }
+
+    fun confirmAction() {
+        val p = _ui.value.pendingAction ?: return
+        _ui.update { it.copy(pendingAction = null) }
+        viewModelScope.launch { execute(p.command, p.te, p.lastAnswer, p.contact) }
+    }
+
+    fun cancelAction() {
+        val p = _ui.value.pendingAction ?: return
+        _ui.update { it.copy(pendingAction = null) }
+        respond(if (p.te) "సరే, రద్దు చేశాను. ఏమీ చేయలేదు." else "Okay, cancelled. Nothing was done.", p.te, CharacterState.SUPPORTIVE, ReplyCategory.INFO)
+    }
+
+    /** Result of an Android permission request started by the home screen. */
+    fun onPermissionResult(granted: Boolean) {
+        _ui.update { it.copy(permissionRequest = null) }
+        val retry = retryAfterPermission
+        retryAfterPermission = null
+        if (granted) retry?.invoke() else showMessage("Without that permission, I can only use numbers you say aloud.")
     }
 
     fun clearConversation() {

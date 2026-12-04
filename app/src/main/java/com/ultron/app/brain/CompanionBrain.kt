@@ -102,8 +102,8 @@ object CompanionBrain {
 
             has("what can you do", "help", "ఏం చేయగలవు", "సహాయం") ->
                 pick(te, ReplyCategory.ABILITIES, CharacterState.EXPLAINING,
-                    en = listOf("Right now I can chat, tell jokes, cheer you up, and tell you the time, date and battery. Phone controls like opening apps come next, in M3."),
-                    tel = listOf("ఇప్పుడు నేను మాట్లాడగలను, జోక్స్ చెప్పగలను, సమయం, తేదీ, బ్యాటరీ చెప్పగలను. యాప్స్ తెరవడం లాంటి ఫోన్ పనులు M3లో వస్తాయి."))
+                    en = listOf("Right now I can chat, tell jokes, cheer you up, and tell you the time, date and battery. I can also open apps, switch the torch, change volume, set alarms and timers, and more."),
+                    tel = listOf("ఇప్పుడు నేను మాట్లాడగలను, జోక్స్ చెప్పగలను, సమయం, తేదీ, బ్యాటరీ చెప్పగలను. యాప్స్ తెరవడం, టార్చ్, వాల్యూమ్, అలారం, టైమర్ కూడా చేయగలను."))
 
             has("thank", "thanks", "థాంక్స్", "ధన్యవాదాలు") ->
                 pick(te, ReplyCategory.THANKS, CharacterState.HAPPY,
@@ -121,8 +121,8 @@ object CompanionBrain {
 
             has("open", "call", "send", "message", "alarm", "timer", "flashlight", "torch", "volume", "wifi", "bluetooth") ->
                 pick(te, ReplyCategory.ABILITIES, CharacterState.EXPLAINING,
-                    en = listOf("I can't control the phone yet. That arrives in M3, and I'll always tell you honestly whether it worked."),
-                    tel = listOf("ఇంకా ఫోన్‌ని కంట్రోల్ చేయలేను. అది M3లో వస్తుంది."))
+                    en = listOf("I can't do that one yet. Try \"open YouTube\", \"torch on\", \"volume up\" or \"set a timer for 5 minutes\"."),
+                    tel = listOf("అది ఇంకా చేయలేను. \"యూట్యూబ్ ఓపెన్ చేయి\" లేదా \"టార్చ్ ఆన్\" అని ప్రయత్నించు."))
 
             else -> pick(te, ReplyCategory.UNKNOWN, CharacterState.THINKING,
                 en = listOf(

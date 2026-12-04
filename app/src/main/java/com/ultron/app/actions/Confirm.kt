@@ -1,0 +1,32 @@
+package com.ultron.app.actions
+
+/** Yes/no answers and the text of confirmation questions. Pure Kotlin, unit-tested. */
+object Confirm {
+    private val YES = listOf("yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "do it", "go ahead", "అవును", "సరే", "ఓకే", "చేయి", "avunu", "sare")
+    private val NO = listOf("no", "nope", "cancel", "stop", "don't", "dont", "never mind", "వద్దు", "కాదు", "ఆపు", "vaddu", "ledu")
+
+    private fun norm(t: String) = t.lowercase().trim().replace(Regex("[!.?,]+"), "").trim()
+
+    fun isYes(t: String): Boolean = norm(t).let { n -> YES.any { n == it || n.startsWith("$it ") } } && !isNo(t)
+    fun isNo(t: String): Boolean = norm(t).let { n -> NO.any { n == it || n.startsWith("$it ") || n.endsWith(" $it") } }
+
+    /** Title (asked aloud) and detail (shown in the dialog). */
+    fun describe(c: Command, contact: Contact?, te: Boolean, timeText: (Int, Int) -> String): Pair<String, String> = when (c) {
+        is Command.Alarm -> {
+            val t = timeText(c.hour, c.minute)
+            (if (te) "$t కి అలారం పెట్టనా" else "Set an alarm for $t") to
+                ("Clock app alarm at $t" + (c.label?.let { " — \"$it\"" } ?: ""))
+        }
+        is Command.Call -> {
+            val n = contact?.name ?: c.who
+            (if (te) "$n కి కాల్ చేయడానికి డయలర్ తెరవనా" else "Open the dialer to call $n") to
+                "Number: ${contact?.number ?: "?"}\nThe dialer opens with the number. YOU press Call. ULTRON never calls by itself."
+        }
+        is Command.Message -> {
+            val n = contact?.name ?: c.who
+            (if (te) "$n కి మెసేజ్ సిద్ధం చేయనా" else "Prepare a message to $n") to
+                "Number: ${contact?.number ?: "?"}\nText: \"${c.text}\"\nYour SMS app opens with this text. YOU press Send. ULTRON never sends by itself."
+        }
+        else -> (if (te) "ఇది చేయనా" else "Do this") to c.toString()
+    }
+}

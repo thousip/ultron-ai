@@ -102,7 +102,9 @@ fun SettingsScreen(
         )
         Info("Spoken replies use offline voices only.")
         Info("Conversation history and characters are stored only in ULTRON's private storage.")
-        Info("Permissions: Microphone (asked the first time you tap 🎙).")
+        Info("Permissions: Microphone (asked the first time you tap 🎙). Contacts (asked only when you say \"call\" or \"message\" a name).")
+        Info("Phone actions run offline. Alarms, calls and messages always ask you first. ULTRON opens the dialer / SMS app; YOU press Call or Send.")
+        Info("Payments, banking, OTPs and passwords are always blocked.")
 
         Section("About")
         Info("ULTRON ${BuildConfig.VERSION_NAME} (build ${BuildConfig.COMMIT})")

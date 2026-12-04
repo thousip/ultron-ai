@@ -1,6 +1,8 @@
 package com.ultron.app.core
 
 import androidx.compose.ui.graphics.ImageBitmap
+import com.ultron.app.actions.Command
+import com.ultron.app.actions.Contact
 import com.ultron.app.anim.ReplyCategory
 import com.ultron.app.anim.Rig
 
@@ -75,6 +77,9 @@ data class UiState(
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),
+    // phone actions (M3/M8)
+    val pendingAction: PendingAction? = null,      // waiting for your Confirm / Cancel
+    val permissionRequest: String? = null,         // Android permission the home screen should ask for
     // other
     val device: DeviceInfo = DeviceInfo(),
     val message: String? = null,
@@ -83,5 +88,15 @@ data class UiState(
     val panelsVisible get() = panelsOpen || state != CharacterState.IDLE
     val lastReply get() = messages.lastOrNull { it.role == Role.ULTRON }
 }
+
+/** An action that needs your "yes" first. Nothing happens until you confirm. */
+data class PendingAction(
+    val command: Command,
+    val title: String,
+    val detail: String,
+    val contact: Contact?,
+    val te: Boolean,
+    val lastAnswer: String?,
+)
 
 const val DEFAULT_CHARACTER = "builtin_core"

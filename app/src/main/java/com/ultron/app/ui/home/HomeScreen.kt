@@ -197,6 +197,21 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         }
     }
 
+    // Android permission asked for by an action (e.g. Contacts to find "Amma"). Asked only when needed.
+    val actionPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onPermissionResult(it) }
+    LaunchedEffect(ui.permissionRequest) { ui.permissionRequest?.let { actionPermission.launch(it) } }
+
+    // Actions that need your "yes" (alarm, call, message). Nothing happens until you tap Confirm.
+    ui.pendingAction?.let { p ->
+        AlertDialog(
+            onDismissRequest = { vm.cancelAction() },
+            title = { Text(p.title + "?") },
+            text = { Text(p.detail) },
+            confirmButton = { TextButton(onClick = { vm.confirmAction() }) { Text("Confirm", color = UltronColors.Red) } },
+            dismissButton = { TextButton(onClick = { vm.cancelAction() }) { Text("Cancel") } },
+        )
+    }
+
     if (explainMic) {
         AlertDialog(
             onDismissRequest = { explainMic = false },

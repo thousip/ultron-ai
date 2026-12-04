@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.3.$ciRunNumber"   // 0.3 = character animation engine (test build)
+        versionName = "0.4.$ciRunNumber"   // 0.4 = M3 offline commands + safe actions
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
     }
 
