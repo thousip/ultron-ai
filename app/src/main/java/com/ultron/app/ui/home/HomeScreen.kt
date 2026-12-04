@@ -1,6 +1,14 @@
 package com.ultron.app.ui.home
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,123 +32,213 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ultron.app.core.CharacterState
+import com.ultron.app.core.DeviceInfo
 import com.ultron.app.core.PanelId
+import com.ultron.app.core.Role
 import com.ultron.app.core.UltronViewModel
+import com.ultron.app.ui.conversation.ConversationScreen
 import com.ultron.app.ui.settings.SettingsScreen
+import com.ultron.app.ui.studio.CharacterStudio
 import com.ultron.app.ui.theme.UltronColors
 import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(vm: UltronViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var explainMic by remember { mutableStateOf(false) }
+    var micBlocked by remember { mutableStateOf(false) }
 
-    // Back button: close whatever is open first.
-    BackHandler(enabled = ui.settingsOpen || ui.expandedPanel != null || ui.state != CharacterState.IDLE) {
+    // Microphone permission: asked only when you tap 🎙, after explaining why.
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.micTap() else {
+            val activity = context as? Activity
+            val permanently = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+            if (permanently) micBlocked = true
+            vm.micPermissionDenied(permanently)
+        }
+    }
+    fun onMic() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        when {
+            granted -> vm.micTap()
+            !vm.micExplained() -> explainMic = true
+            else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    BackHandler(enabled = ui.settingsOpen || ui.studioOpen || ui.chatOpen || ui.expandedPanel != null || ui.state != CharacterState.IDLE || ui.listening || ui.speaking) {
         when {
             ui.expandedPanel != null -> vm.expandPanel(null)
+            ui.studioOpen -> vm.openStudio(false)
             ui.settingsOpen -> vm.openSettings(false)
+            ui.chatOpen -> vm.openChat(false)
+            ui.listening -> vm.micTap()
+            ui.speaking -> vm.stopSpeech()
             else -> vm.setState(CharacterState.IDLE)
         }
     }
-    // Messages disappear after 4 seconds.
     LaunchedEffect(ui.message) {
         if (ui.message != null) {
-            delay(4000)
+            delay(4500)
             vm.showMessage(null)
         }
     }
 
     Box(Modifier.fillMaxSize().background(UltronColors.Black)) {
-        CharacterStage(ui.layers, ui.state, Modifier.fillMaxSize())
+        CharacterStage(ui.layers, ui.state, ui.level, Modifier.fillMaxSize())
 
-        // Dark fades at top and bottom so text stays readable over the image.
         Box(
             Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent))),
         )
         Box(
-            Modifier.fillMaxWidth().height(230.dp).align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)))),
+            Modifier.fillMaxWidth().height(300.dp).align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
         )
 
-        TopBar(ui.state.label, Modifier.align(Alignment.TopCenter))
+        TopBar(ui.state.label, ui.onlineSpeech, Modifier.align(Alignment.TopCenter))
 
-        // Left panels: Apps + Tasks. Right panels: Alerts + Status.
         AnimatedVisibility(
-            visible = ui.panelsVisible,
-            modifier = Modifier.align(Alignment.CenterStart),
-            enter = fadeIn() + slideInHorizontally { -it },
-            exit = fadeOut() + slideOutHorizontally { -it },
-        ) {
-            PanelColumn(listOf(PanelId.APPS, PanelId.TASKS), ui.device) { vm.expandPanel(it) }
-        }
+            visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
+            enter = fadeIn() + slideInHorizontally { -it }, exit = fadeOut() + slideOutHorizontally { -it },
+        ) { PanelColumn(listOf(PanelId.APPS, PanelId.TASKS), ui.device) { vm.expandPanel(it) } }
         AnimatedVisibility(
-            visible = ui.panelsVisible,
-            modifier = Modifier.align(Alignment.CenterEnd),
-            enter = fadeIn() + slideInHorizontally { it },
-            exit = fadeOut() + slideOutHorizontally { it },
+            visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterEnd),
+            enter = fadeIn() + slideInHorizontally { it }, exit = fadeOut() + slideOutHorizontally { it },
+        ) { PanelColumn(listOf(PanelId.NOTIFICATIONS, PanelId.PROGRESS), ui.device) { vm.expandPanel(it) } }
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PanelColumn(listOf(PanelId.NOTIFICATIONS, PanelId.PROGRESS), ui.device) { vm.expandPanel(it) }
+            Subtitle(ui.listening, ui.partial, ui.messages.lastOrNull { it.role == Role.USER }?.text, ui.lastReply?.text)
+            SpeechControls(ui.speaking, ui.lastReply != null, onReplay = vm::replay, onStop = vm::stopSpeech)
+            BottomBar(
+                panelsOpen = ui.panelsVisible, listening = ui.listening, muted = ui.muted, langShort = ui.lang.short,
+                onPanels = { vm.togglePanels() }, onChat = { vm.openChat(true) }, onMic = { onMic() },
+                onMute = { vm.toggleMute() }, onLang = { vm.toggleLang() }, onSettings = { vm.openSettings(true) },
+            )
         }
-
-        if (ui.loaded && ui.layers.base == null) {
-            Button(
-                onClick = { vm.openSettings(true) },
-                colors = ButtonDefaults.buttonColors(containerColor = UltronColors.Red),
-                modifier = Modifier.align(Alignment.Center).padding(top = 260.dp),
-            ) { Text("Choose your character", color = Color.White) }
-        }
-
-        BottomBar(
-            panelsOpen = ui.panelsVisible,
-            onPanels = { vm.togglePanels() },
-            onMic = { vm.showMessage("Voice arrives in M2. To preview the animations: Settings → Preview states.") },
-            onSettings = { vm.openSettings(true) },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
 
         ui.message?.let { MessageBanner(it, Modifier.align(Alignment.TopCenter)) }
         ui.expandedPanel?.let { PanelDetail(it, ui.device) { vm.expandPanel(null) } }
+
+        if (ui.chatOpen) {
+            ConversationScreen(
+                messages = ui.messages, speaking = ui.speaking,
+                onSend = { vm.handleUserText(it) }, onReplay = { vm.replay() }, onStop = { vm.stopSpeech() },
+                onClear = { vm.clearConversation() }, onClose = { vm.openChat(false) },
+            )
+        }
         if (ui.settingsOpen) {
             SettingsScreen(
-                layers = ui.layers,
-                current = ui.state,
-                onImport = { layer, uri -> vm.importLayer(layer, uri) },
-                onRemove = { vm.removeLayer(it) },
+                ui = ui,
+                onOpenStudio = { vm.openStudio(true) },
                 onPreviewState = { vm.setState(it); vm.openSettings(false) },
+                onLang = { vm.setLang(it) },
+                onToggleMute = { vm.toggleMute() },
+                onOnlineSpeech = { vm.setOnlineSpeech(it) },
+                onVoiceCheck = { vm.runVoiceCheck() },
+                onDownloadModel = { vm.downloadSpeechModel() },
+                onClearConversation = { vm.clearConversation() },
                 onClose = { vm.openSettings(false) },
             )
         }
+        if (ui.studioOpen) {
+            CharacterStudio(
+                ui = ui,
+                onSelect = { vm.selectCharacter(it) },
+                onRestoreDefault = { vm.restoreDefault() },
+                onImportMine = { vm.importMine(it) },
+                onPhotoForToon = { vm.makeToonPreview(it) },
+                onConfirmToon = { vm.confirmToon() },
+                onDiscardToon = { vm.discardToon() },
+                onImportEyes = { vm.importEyes(it) },
+                onDelete = { vm.deleteCharacter(it) },
+                onClose = { vm.openStudio(false) },
+            )
+        }
+        if (ui.message != null && (ui.studioOpen || ui.settingsOpen || ui.chatOpen)) {
+            MessageBanner(ui.message!!, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 40.dp))
+        }
+    }
+
+    if (explainMic) {
+        AlertDialog(
+            onDismissRequest = { explainMic = false },
+            title = { Text("Let ULTRON hear you?") },
+            text = {
+                Text(
+                    "ULTRON needs the microphone so you can talk to it. It listens ONLY while you tap 🎙. " +
+                        "It never listens in the background. Speech is turned into text on this phone " +
+                        "(unless you later switch on Google online recognition in Settings).",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    explainMic = false
+                    vm.setMicExplained()
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }) { Text("Continue", color = UltronColors.Red) }
+            },
+            dismissButton = { TextButton(onClick = { explainMic = false }) { Text("Not now") } },
+        )
+    }
+    if (micBlocked) {
+        AlertDialog(
+            onDismissRequest = { micBlocked = false },
+            title = { Text("Microphone is blocked") },
+            text = { Text("Android won't show the permission prompt again. To talk to ULTRON, open App info → Permissions → Microphone → Allow.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    micBlocked = false
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }) { Text("Open App info", color = UltronColors.Red) }
+            },
+            dismissButton = { TextButton(onClick = { micBlocked = false }) { Text("Cancel") } },
+        )
     }
 }
 
 @Composable
-private fun PanelColumn(ids: List<PanelId>, device: com.ultron.app.core.DeviceInfo, onOpen: (PanelId) -> Unit) {
+private fun PanelColumn(ids: List<PanelId>, device: DeviceInfo, onOpen: (PanelId) -> Unit) {
     Column(Modifier.width(118.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ids.forEach { id -> PanelCard(id, panelLines(id, device), onClick = { onOpen(id) }) }
     }
 }
 
 @Composable
-private fun TopBar(stateLabel: String, modifier: Modifier = Modifier) {
+private fun TopBar(stateLabel: String, onlineSpeech: Boolean, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -149,7 +247,8 @@ private fun TopBar(stateLabel: String, modifier: Modifier = Modifier) {
         Spacer(Modifier.weight(1f))
         Chip(stateLabel, UltronColors.Red)
         Spacer(Modifier.width(8.dp))
-        Chip("● On-device", Color(0xFF4CAF50))   // Cloud AI is off: nothing leaves the phone.
+        // Truthful privacy label: changes if online speech recognition is switched on.
+        if (onlineSpeech) Chip("● Online speech", Color(0xFFFFB300)) else Chip("● On-device", Color(0xFF4CAF50))
     }
 }
 
@@ -162,18 +261,50 @@ private fun Chip(text: String, color: Color) {
     )
 }
 
+/** What you said and what ULTRON answered, above the buttons. */
+@Composable
+private fun Subtitle(listening: Boolean, partial: String, lastUser: String?, lastReply: String?) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            listening -> Text(
+                if (partial.isBlank()) "Listening…" else "“$partial”",
+                color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center,
+            )
+            lastReply != null -> {
+                lastUser?.let { Text("You: $it", color = UltronColors.TextDim, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Center) }
+                Text(lastReply, color = Color.White, fontSize = 15.sp, maxLines = 3, textAlign = TextAlign.Center, lineHeight = 20.sp)
+            }
+            else -> Text("Tap 🎙 and talk to me", color = UltronColors.TextDim, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun SpeechControls(speaking: Boolean, hasReply: Boolean, onReplay: () -> Unit, onStop: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(40.dp)) {
+        if (hasReply && !speaking) TextButton(onClick = onReplay) { Text("↻ Replay", color = UltronColors.Red, fontSize = 13.sp) }
+        if (speaking) TextButton(onClick = onStop) { Text("■ Stop speaking", color = UltronColors.Red, fontSize = 13.sp) }
+    }
+}
+
 @Composable
 private fun BottomBar(
-    panelsOpen: Boolean, onPanels: () -> Unit, onMic: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier,
+    panelsOpen: Boolean, listening: Boolean, muted: Boolean, langShort: String,
+    onPanels: () -> Unit, onChat: () -> Unit, onMic: () -> Unit, onMute: () -> Unit, onLang: () -> Unit, onSettings: () -> Unit,
 ) {
-    Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RoundButton(if (panelsOpen) "✕" else "☰", 52, onPanels)
-        RoundButton("🎙", 76, onMic, glow = true)
-        RoundButton("⚙", 52, onSettings)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 14.dp)) {
+        Text(
+            langShort, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).border(1.dp, UltronColors.Red, RoundedCornerShape(50))
+                .clickable(onClick = onLang).padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(if (panelsOpen) "✕" else "☰", 46, onPanels)
+            RoundButton("💬", 46, onChat)
+            RoundButton(if (listening) "■" else "🎙", 74, onMic, glow = true)
+            RoundButton(if (muted) "🔇" else "🔊", 46, onMute)
+            RoundButton("⚙", 46, onSettings)
+        }
     }
 }
 

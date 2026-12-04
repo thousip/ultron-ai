@@ -1,9 +1,5 @@
 package com.ultron.app.ui.settings
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,38 +33,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultron.app.BuildConfig
-import com.ultron.app.character.Layer
-import com.ultron.app.core.CharacterLayers
 import com.ultron.app.core.CharacterState
+import com.ultron.app.core.UiState
+import com.ultron.app.core.VoiceLang
 import com.ultron.app.ui.theme.UltronColors
 
 @Composable
 fun SettingsScreen(
-    layers: CharacterLayers,
-    current: CharacterState,
-    onImport: (Layer, Uri) -> Unit,
-    onRemove: (Layer) -> Unit,
+    ui: UiState,
+    onOpenStudio: () -> Unit,
     onPreviewState: (CharacterState) -> Unit,
+    onLang: (VoiceLang) -> Unit,
+    onToggleMute: () -> Unit,
+    onOnlineSpeech: (Boolean) -> Unit,
+    onVoiceCheck: () -> Unit,
+    onDownloadModel: () -> Unit,
+    onClearConversation: () -> Unit,
     onClose: () -> Unit,
 ) {
-    // Android Photo Picker: no storage permission needed; you choose exactly one image.
-    var pending by remember { mutableStateOf(Layer.BASE) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) onImport(pending, uri)
-    }
-    fun pick(layer: Layer) {
-        pending = layer
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    }
+    var askOnline by remember { mutableStateOf(false) }
+    var askClear by remember { mutableStateOf(false) }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0E0606))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+        Modifier.fillMaxSize().background(Color(0xFF0E0606)).statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Settings", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -76,57 +65,84 @@ fun SettingsScreen(
         }
 
         Section("Character")
-        Info(
-            when {
-                layers.base == null -> "No character chosen yet."
-                layers.baseIsCutout -> "Character: cut-out image (transparent background)."
-                else -> "Character: full image (used as the whole home screen)."
-            },
-        )
-        Item(if (layers.base == null) "Choose character image" else "Replace character image") { pick(Layer.BASE) }
-        Item("Eyes-closed layer: ${if (layers.eyesClosed != null) "added ✓" else "not added"}", enabled = layers.base != null) {
-            pick(Layer.EYES_CLOSED)
-        }
-        Item("Mouth-open layer: ${if (layers.mouthOpen != null) "added ✓" else "not added"}", enabled = layers.base != null) {
-            pick(Layer.MOUTH_OPEN)
-        }
-        Info(
-            "Layers are optional transparent PNGs, exactly the same size as the character image, " +
-                "showing only the closed eyes or the open mouth. With them ULTRON blinks and moves its mouth; " +
-                "without them it doesn't.",
-        )
-        if (layers.eyesClosed != null) Item("Remove eyes-closed layer") { onRemove(Layer.EYES_CLOSED) }
-        if (layers.mouthOpen != null) Item("Remove mouth-open layer") { onRemove(Layer.MOUTH_OPEN) }
-        if (layers.base != null) Item("Remove character (and all layers)") { onRemove(Layer.BASE) }
+        Item("Open Character Studio", onClick = onOpenStudio)
 
-        Section("Preview states")
-        Info("Shows each animation. Real voice control arrives in M2.")
+        Section("Voice")
+        Info("Listening language (tap the EN / తె chip on the home screen to switch quickly):")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VoiceLang.entries.forEach { l -> Chip(l.label, l == ui.lang) { onLang(l) } }
+        }
+        Item(if (ui.muted) "Spoken replies: OFF (muted) · tap to unmute" else "Spoken replies: ON · tap to mute", onClick = onToggleMute)
+        Item(
+            if (ui.onlineSpeech) "Google online recognition: ON · tap to turn off" else "Google online recognition: OFF",
+            onClick = { if (ui.onlineSpeech) onOnlineSpeech(false) else askOnline = true },
+        )
+        Info(
+            "OFF (default): ULTRON uses on-device speech recognition only. Your voice stays on the phone. " +
+                "Some languages, possibly Telugu, may only work ONLINE.",
+        )
+        Item("Run voice check", onClick = onVoiceCheck)
+        ui.voiceCheck.forEach { Info("• $it") }
+        Item("Download on-device speech model (${ui.lang.label})", onClick = onDownloadModel)
+
+        Section("Conversation")
+        Item("Clear conversation history (${ui.messages.size} messages)", onClick = { askClear = true })
+
+        Section("Preview animations")
+        Info("Shows each state. Real voice uses them automatically.")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CharacterState.entries.forEach { s ->
-                val selected = s == current
-                Text(
-                    s.label,
-                    color = if (selected) Color.White else UltronColors.Red,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (selected) UltronColors.Red else Color.Transparent)
-                        .border(1.dp, UltronColors.Red, RoundedCornerShape(50))
-                        .clickable { onPreviewState(s) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
+            CharacterState.entries.forEach { s -> Chip(s.label, s == ui.state) { onPreviewState(s) } }
         }
 
         Section("Privacy")
-        Info("Cloud AI: OFF. Nothing you do in ULTRON leaves this phone.")
-        Info("Your character images are stored only in ULTRON's private storage on this phone.")
-        Info("ULTRON currently uses no permissions.")
+        Info("Cloud AI: OFF. ULTRON's replies are made on this phone.")
+        Info(
+            if (ui.onlineSpeech) "Speech recognition: ONLINE. Your voice audio may be sent to Google."
+            else "Speech recognition: on-device. Your voice stays on this phone.",
+        )
+        Info("Spoken replies use offline voices only.")
+        Info("Conversation history and characters are stored only in ULTRON's private storage.")
+        Info("Permissions: Microphone (asked the first time you tap 🎙).")
 
         Section("About")
         Info("ULTRON ${BuildConfig.VERSION_NAME} (build ${BuildConfig.COMMIT})")
         Spacer(Modifier.height(24.dp))
     }
+
+    if (askOnline) {
+        AlertDialog(
+            onDismissRequest = { askOnline = false },
+            title = { Text("Allow Google online recognition?") },
+            text = {
+                Text(
+                    "When this is ON, what you say after tapping 🎙 may be sent to Google's speech service to turn it " +
+                        "into text. Google's privacy policy applies. The label at the top will change to \"Online speech\". " +
+                        "You can turn it off anytime.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { onOnlineSpeech(true); askOnline = false }) { Text("Allow", color = UltronColors.Red) } },
+            dismissButton = { TextButton(onClick = { askOnline = false }) { Text("Keep off") } },
+        )
+    }
+    if (askClear) {
+        AlertDialog(
+            onDismissRequest = { askClear = false },
+            title = { Text("Clear conversation?") },
+            text = { Text("This deletes all messages from this phone. It can't be undone.") },
+            confirmButton = { TextButton(onClick = { onClearConversation(); askClear = false }) { Text("Delete all", color = UltronColors.Red) } },
+            dismissButton = { TextButton(onClick = { askClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text, color = if (selected) Color.White else UltronColors.Red, fontSize = 14.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) UltronColors.Red else Color.Transparent)
+            .border(1.dp, UltronColors.Red, RoundedCornerShape(50)).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -142,17 +158,10 @@ private fun Info(text: String) {
 }
 
 @Composable
-private fun Item(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Item(text: String, onClick: () -> Unit) {
     Text(
-        text,
-        color = if (enabled) Color.White else Color.Gray,
-        fontSize = 16.sp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1A0B0B))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(14.dp),
+        text, color = Color.White, fontSize = 16.sp,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1A0B0B)).clickable(onClick = onClick).padding(14.dp),
     )
 }

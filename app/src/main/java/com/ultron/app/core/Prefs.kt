@@ -1,0 +1,25 @@
+package com.ultron.app.core
+
+import android.content.Context
+
+/** Small settings stored on the phone only (SharedPreferences). */
+class Prefs(context: Context) {
+    private val p = context.getSharedPreferences("ultron_prefs", Context.MODE_PRIVATE)
+
+    var selectedCharacter: String
+        get() = p.getString("character", DEFAULT_CHARACTER) ?: DEFAULT_CHARACTER
+        set(v) = p.edit().putString("character", v).apply()
+    var muted: Boolean
+        get() = p.getBoolean("muted", false)
+        set(v) = p.edit().putBoolean("muted", v).apply()
+    var lang: VoiceLang
+        get() = VoiceLang.entries.firstOrNull { it.name == p.getString("lang", null) } ?: VoiceLang.ENGLISH
+        set(v) = p.edit().putString("lang", v.name).apply()
+    /** Off by default. When on, Google's online recognizer may receive your voice audio. */
+    var onlineSpeech: Boolean
+        get() = p.getBoolean("online_speech", false)
+        set(v) = p.edit().putBoolean("online_speech", v).apply()
+    var micExplained: Boolean
+        get() = p.getBoolean("mic_explained", false)
+        set(v) = p.edit().putBoolean("mic_explained", v).apply()
+}

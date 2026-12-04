@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.1.$ciRunNumber"   // 0.1 = M1
+        versionName = "0.2.$ciRunNumber"   // 0.2 = M2
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
     }
 
