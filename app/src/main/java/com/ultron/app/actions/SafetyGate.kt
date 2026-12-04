@@ -26,6 +26,8 @@ object SafetyGate {
         is Command.Translate -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.ReminderAdd -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.ListAdd -> if (isSensitiveText(c.item)) Level.BLOCKED else Level.SAFE
+        is Command.ExpenseUndo, is Command.MemoryUpdate -> if (c is Command.MemoryUpdate && (isSensitiveText(c.text) || isBlockedRequest(c.text))) Level.BLOCKED else Level.CONFIRM
+        is Command.CallNote -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         // A chain is as strict as its strictest step.
         is Command.Chain -> c.steps.map { level(it) }.maxByOrNull { it.ordinal } ?: Level.SAFE
         else -> Level.SAFE
@@ -62,7 +64,10 @@ object SafetyGate {
         Regex("(bank|upi|wallet|\\.pay(ments?)?$|paisa|netbanking)").containsMatchIn(pkg.lowercase())
 
     /** True if a request is about payments, banking, OTPs or passwords. */
-    fun isBlockedRequest(text: String) = hasWord(text, FINANCE_WORDS) || hasWord(text, SECRET_WORDS)
+    /** "send 500 to Ravi", "transfer ₹2,000 to my account": moving money, even without a banking word. */
+    private val MONEY_MOVE = Regex("(?i)\\b(?:send|transfer|pay|wire)\\s+(?:₹|rs\\.? ?|inr )?\\d[\\d,.]*\\s*(?:k|lakhs?|thousand|rupees?|rs|bucks)?\\s*(?:rupees?\\s+)?to\\b")
+
+    fun isBlockedRequest(text: String) = hasWord(text, FINANCE_WORDS) || hasWord(text, SECRET_WORDS) || MONEY_MOVE.containsMatchIn(text)
 
     /** True if text looks like an OTP, password or card number, so ULTRON won't read it aloud or send it anywhere. */
     fun isSensitiveText(text: String): Boolean =

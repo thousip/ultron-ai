@@ -7,7 +7,7 @@ import java.io.File
 
 /** Local project memory (Feature 08), in ULTRON's private storage only. */
 class ProjectStore(ctx: Context) {
-    private val file = File(ctx.filesDir, "projects.json")
+    private val file = com.ultron.app.security.PrivateFile(ctx.filesDir, "projects.json")   // encrypted at rest
 
     private fun items(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }
         .map { ProjectRules.Item(it.getString("text"), it.optBoolean("done"), it.optLong("time")) }
@@ -15,7 +15,7 @@ class ProjectStore(ctx: Context) {
 
     @Synchronized fun all(): List<ProjectRules.Project> {
         val list = try {
-            val a = JSONArray(file.readText())
+            val a = JSONArray(file.read() ?: "[]")
             (0 until a.length()).map { a.getJSONObject(it) }.map {
                 ProjectRules.Project(it.getString("name"), items(it.optJSONArray("notes")), items(it.optJSONArray("tasks")),
                     items(it.optJSONArray("milestones")), it.optString("deadline").ifEmpty { null })
@@ -30,7 +30,7 @@ class ProjectStore(ctx: Context) {
             JSONObject().put("name", p.name).put("notes", arr(p.notes)).put("tasks", arr(p.tasks)).put("milestones", arr(p.milestones))
                 .put("deadline", p.deadline ?: "")
         })
-        val tmp = File(file.parentFile, "projects.tmp"); tmp.writeText(a.toString()); tmp.renameTo(file)
+        file.write(a.toString())
     } catch (_: Exception) { false }
 
     /** Replaces one project (by name) and checks it was written. */

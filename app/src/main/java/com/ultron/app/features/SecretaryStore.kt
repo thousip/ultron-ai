@@ -7,11 +7,11 @@ import java.io.File
 
 /** Reminders and lists (Feature 05), in ULTRON's private storage on this phone only. */
 class SecretaryStore(ctx: Context) {
-    private val file = File(ctx.filesDir, "secretary.json")
+    private val file = com.ultron.app.security.PrivateFile(ctx.filesDir, "secretary.json")   // encrypted at rest
 
-    @Synchronized private fun read(): JSONObject = try { JSONObject(file.readText()) } catch (_: Exception) { JSONObject() }
+    @Synchronized private fun read(): JSONObject = try { JSONObject(file.read() ?: "{}") } catch (_: Exception) { JSONObject() }
     @Synchronized private fun write(o: JSONObject): Boolean = try {
-        val tmp = File(file.parentFile, "secretary.tmp"); tmp.writeText(o.toString()); tmp.renameTo(file)
+        file.write(o.toString())
     } catch (_: Exception) { false }
 
     @Synchronized fun reminders(): List<SecretaryRules.Reminder> {

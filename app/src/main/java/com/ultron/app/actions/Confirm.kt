@@ -34,6 +34,10 @@ object Confirm {
             "Everything you asked ULTRON to remember is deleted from this phone. This can't be undone."
         is Command.TypeText -> (if (te) "\"${c.text}\" టైప్ చేయనా" else "Type \"${c.text}\" into the open text field") to
             "ULTRON types it into the field that is selected right now. Password fields and banking apps are never typed into. Nothing is sent: YOU press Send."
+        Command.ExpenseUndo -> (if (te) "చివరి ఖర్చు నమోదును తొలగించనా" else "Delete the last money entry") to
+            "Only ULTRON's own record is deleted. Nothing in any bank or app changes."
+        is Command.MemoryUpdate -> (if (te) "\"${c.about}\" జ్ఞాపకాన్ని మార్చనా" else "Change the memory about \"${c.about}\"") to
+            "New text: \"${c.text}\". The old text is replaced on this phone."
         is Command.FileRename -> (if (te) "\"${c.from}\" పేరు \"${c.to}\" గా మార్చనా" else "Rename \"${c.from}\" to \"${c.to}\"") to
             "Only the name changes, inside your ULTRON folder. Nothing is deleted."
         Command.FilesOrganize -> (if (te) "నీ ULTRON ఫోల్డర్‌లోని ఫైళ్లను రకం ప్రకారం ఫోల్డర్లలోకి సర్దనా" else "Sort the files in your ULTRON folder into type folders") to
@@ -94,6 +98,13 @@ object Confirm {
         is Command.CameraLook -> "Opening the camera…"
         is Command.Compose -> "Writing…"
         is Command.Translate -> "Translating…"
+        is Command.ExpenseAdd, is Command.IncomeAdd, is Command.BudgetSet -> "Writing it in your money notebook…"
+        is Command.FinanceSummary, is Command.EmiCalc -> "Calculating…"
+        Command.ExpenseUndo -> "Deleting the last entry…"
+        Command.MissedCalls -> "Checking missed calls…"
+        is Command.CallNote, is Command.CallNotesRead -> "Call notes…"
+        is Command.MemorySearch -> "Searching memory…"
+        is Command.MemoryUpdate -> "Updating memory…"
         else -> "Working…"
     }
 }

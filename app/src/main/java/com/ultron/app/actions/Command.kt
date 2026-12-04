@@ -109,6 +109,24 @@ sealed interface Command {
     // ----- Translator (Feature 16): English ⇄ Telugu -----
     data class Translate(val text: String, val toTelugu: Boolean) : Command
 
+    // ----- Personal finance (Feature 14): a private notebook. ULTRON never pays, transfers or opens banking apps -----
+    data class ExpenseAdd(val amount: Long, val category: String, val note: String = "") : Command
+    data class IncomeAdd(val amount: Long, val source: String) : Command
+    data class BudgetSet(val amount: Long, val category: String? = null) : Command
+    /** period: today, week, month. */
+    data class FinanceSummary(val period: String) : Command
+    data class EmiCalc(val principal: Long, val ratePct: Double, val months: Int) : Command
+    data object ExpenseUndo : Command
+
+    // ----- Call assistant (Feature 12): reads missed-call notifications; YOU press Call -----
+    data object MissedCalls : Command
+    data class CallNote(val who: String, val text: String) : Command
+    data class CallNotesRead(val who: String) : Command
+
+    // ----- Long-term memory (Feature 18) -----
+    data class MemorySearch(val query: String) : Command
+    data class MemoryUpdate(val about: String, val text: String) : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }

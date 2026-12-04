@@ -225,3 +225,61 @@ object StudioRouter {
         return null
     }
 }
+
+/** Phrases for finance, calls and memory (Features 12/14/18). Strict patterns: "pay X to Y" is NOT matched (stays blocked). */
+object LifeRouter {
+    private const val AMT = "((?:₹|rs\\.? ?|inr )?\\d[\\d,]*(?:\\.\\d+)?(?: ?(?:k|thousand|lakhs?|lac|crores?))?(?: ?(?:rupees?|rs|bucks))?)"
+
+    fun finance(t: String): Command? {
+        Regex("^(?:i )?(?:spent|paid|spend) $AMT (?:on|for) (.+)$").find(t)?.let { m ->
+            val a = com.ultron.app.features.FinanceRules.amount(m.groupValues[1]) ?: return null
+            return Command.ExpenseAdd(a, com.ultron.app.features.FinanceRules.category(m.groupValues[2]), m.groupValues[2].trim().take(60))
+        }
+        Regex("^(?:add |log |record )?(?:an )?expense(?: of)? $AMT(?: (?:on|for))? (.+)$").find(t)?.let { m ->
+            val a = com.ultron.app.features.FinanceRules.amount(m.groupValues[1]) ?: return null
+            return Command.ExpenseAdd(a, com.ultron.app.features.FinanceRules.category(m.groupValues[2]), m.groupValues[2].trim().take(60))
+        }
+        Regex("^(?:i )?(?:received|got|earned) $AMT (?:from|as) (.+)$").find(t)?.let { m ->
+            val a = com.ultron.app.features.FinanceRules.amount(m.groupValues[1]) ?: return null
+            return Command.IncomeAdd(a, m.groupValues[2].trim().take(40))
+        }
+        Regex("^(?:add |log |record )?income(?: of)? $AMT(?: from)? (.+)$").find(t)?.let { m ->
+            val a = com.ultron.app.features.FinanceRules.amount(m.groupValues[1]) ?: return null
+            return Command.IncomeAdd(a, m.groupValues[2].trim().take(40))
+        }
+        Regex("^set (?:my |a )?(?:(.+?) )?budget (?:to |of |at )?$AMT(?: (?:a|per) month)?$").find(t)?.let { m ->
+            val a = com.ultron.app.features.FinanceRules.amount(m.groupValues[2]) ?: return null
+            val c = m.groupValues[1].trim().removePrefix("monthly").trim().ifEmpty { null }
+            return Command.BudgetSet(a, c?.let { com.ultron.app.features.FinanceRules.category(it) })
+        }
+        Regex("^how much (?:did i|have i) (?:spend|spent)(?: (today|this week|this month))?$|^(?:my )?(?:spending|expenses?|finance) (?:summary|report)(?: (?:for )?(today|this week|this month))?$|^(?:my )?(?:expenses?|spending) (today|this week|this month)$").find(t)?.let { m ->
+            val p = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: "this month"
+            return Command.FinanceSummary(p.removePrefix("this ").let { if (it == "today") "today" else it })
+        }
+        Regex("^(?:calculate |what(?:'s| is) (?:the |my )?)?emi (?:for|on) $AMT (?:at|@) (\\d+(?:\\.\\d+)?) ?(?:%|percent|per cent)(?: interest)? (?:for|over) (\\d+) (years?|months?)$").find(t)?.let { m ->
+            val a = com.ultron.app.features.FinanceRules.amount(m.groupValues[1]) ?: return null
+            val n = m.groupValues[3].toInt().let { if (m.groupValues[4].startsWith("year")) it * 12 else it }
+            if (n !in 1..480) return null
+            return Command.EmiCalc(a, m.groupValues[2].toDouble(), n)
+        }
+        if (Regex("^(?:delete|remove|undo) (?:the |my )?last (?:expense|entry|income)$").matches(t)) return Command.ExpenseUndo
+        return null
+    }
+
+    fun calls(t: String): Command? {
+        if (Regex("^(?:any |did i (?:have|get) any |read |show |check )?missed calls?$|^who (?:called|rang) me$|^did anyone call(?: me)?$").matches(t)) return Command.MissedCalls
+        Regex("^(?:add |make |save )?(?:a )?call note (?:for|about|with) (.+?)(?: saying|:|,) (.+)$").find(t)?.let { return Command.CallNote(it.groupValues[1].trim(), it.groupValues[2].trim()) }
+        Regex("^(?:read |show |what are )?(?:my )?call notes (?:for|about|with) (.+)$").find(t)?.let { return Command.CallNotesRead(it.groupValues[1].trim()) }
+        return null
+    }
+
+    fun memory(t: String): Command? {
+        Regex("^(?:search|find in|look in) (?:my |your )?memor(?:y|ies) (?:for |about )?(.+)$|^what do you remember about (.+)$").find(t)?.let {
+            return Command.MemorySearch(it.groupValues.drop(1).first { g -> g.isNotEmpty() }.trim())
+        }
+        Regex("^(?:update|change|correct) (?:my |the )?memory (?:about |of )?(.+?) (?:to|so it says|:) (.+)$").find(t)?.let {
+            return Command.MemoryUpdate(it.groupValues[1].trim(), it.groupValues[2].trim())
+        }
+        return null
+    }
+}

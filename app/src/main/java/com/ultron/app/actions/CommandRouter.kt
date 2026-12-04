@@ -20,12 +20,16 @@ object CommandRouter {
         if (t.isEmpty()) return null
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
         screen(t)?.let { return it }   // before memory: "forget what you read" is about the screen
+        LifeRouter.memory(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         memory(t)?.let { return if (it is Command.Remember && SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         // Decision D11: writing down a reminder or list item that MENTIONS money ("pay rent") is allowed;
         // secrets (OTPs, passwords, card numbers) are not. Payment ACTIONS stay blocked below.
+        // D11: money RECORDS are parsed before the payment block ("spent 200 on food"); "pay 200 to Ravi" never matches here.
+        LifeRouter.finance(t)?.let { return it }
         SecretaryRouter.secretary(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
 
+        LifeRouter.calls(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         FilesRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         WorkRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         StudioRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }

@@ -80,4 +80,19 @@ object NotifRules {
             else -> listOf("Okay 👍", "Got it, thanks.", "I'll reply properly soon.")
         }
     }
+
+    /** Feature 12: missed calls from the dialer's notifications (newest first). No call log permission is used. */
+    fun missedCalls(items: List<NotifItem>, now: Long, te: Boolean): String {
+        val calls = items.filter { isCall(it) && Regex("(?i)missed|మిస్").containsMatchIn(it.title + " " + it.text) }.sortedByDescending { it.time }
+        if (calls.isEmpty()) return if (te) "మిస్డ్ కాల్స్ లేవు (నోటిఫికేషన్లలో)." else "No missed-call notifications."
+        val who = calls.take(4).joinToString(", ") { n ->
+            val name = n.text.substringAfter("from ", n.text).ifBlank { n.title }.trim().take(40)
+            val mins = ((now - n.time) / 60_000).coerceAtLeast(0)
+            val ago = when { mins < 1 -> if (te) "ఇప్పుడే" else "just now"; mins < 60 -> if (te) "$mins ని. క్రితం" else "$mins min ago"
+                mins < 1440 -> if (te) "${mins / 60} గం. క్రితం" else "${mins / 60} h ago"; else -> if (te) "${mins / 1440} రోజుల క్రితం" else "${mins / 1440} days ago" }
+            "$name ($ago)"
+        }
+        return if (te) "మిస్డ్ కాల్స్: $who. తిరిగి కాల్ చేయాలంటే \"call <పేరు>\" అను." else
+            "Missed calls: $who. Say \"call <name>\" to call back — you'll confirm and press Call yourself."
+    }
 }

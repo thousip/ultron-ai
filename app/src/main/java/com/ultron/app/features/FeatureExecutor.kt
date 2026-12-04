@@ -185,6 +185,60 @@ class FeatureExecutor(private val ctx: Context) {
             "Online research is off. Turn it on in Settings → Research; only the topic you say is sent to Wikipedia.",
             "Settings → Research లో ఆన్ చేయి."))
         else withContext(Dispatchers.IO) { research(c.topic, te) }
+        // ----- Feature 14: money notebook (records only; never pays) -----
+        is Command.ExpenseAdd -> {
+            val now = System.currentTimeMillis()
+            if (finance.add(FinanceRules.Entry(now, c.amount, c.category, c.note, false, now))) {
+                val month = FinanceRules.since("month", java.time.LocalDate.now())
+                val spent = finance.entries().filter { !it.income && !java.time.Instant.ofEpochMilli(it.time).atZone(java.time.ZoneId.systemDefault()).toLocalDate().isBefore(month) }
+                val warn = FinanceRules.budgetNotes(spent, finance.budgets(), te)
+                ok(s(te, "Noted ${FinanceRules.rupees(c.amount)} for ${c.category}.", "${c.category}కి ${FinanceRules.rupees(c.amount)} నమోదు చేశాను.") + if (warn.isNotEmpty()) " $warn." else "")
+            } else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        }
+        is Command.IncomeAdd -> {
+            val now = System.currentTimeMillis()
+            if (finance.add(FinanceRules.Entry(now, c.amount, c.source, c.source, true, now)))
+                ok(s(te, "Noted income of ${FinanceRules.rupees(c.amount)} from ${c.source}.", "${c.source} నుండి ${FinanceRules.rupees(c.amount)} ఆదాయం నమోదు."))
+            else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        }
+        is Command.BudgetSet -> if (finance.setBudget(c.category ?: "", c.amount))
+            ok(s(te, "${c.category?.let { "$it budget" } ?: "Monthly budget"} set to ${FinanceRules.rupees(c.amount)}.", "బడ్జెట్ ${FinanceRules.rupees(c.amount)}."))
+        else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        is Command.FinanceSummary -> ok(FinanceRules.summary(finance.entries(), c.period, java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), finance.budgets(), te))
+        is Command.EmiCalc -> {
+            val (emi, interest) = FinanceRules.emi(c.principal, c.ratePct, c.months)
+            ok(s(te, "EMI ≈ ${FinanceRules.rupees(emi)} a month for ${c.months} months. Total interest ≈ ${FinanceRules.rupees(interest)}. " +
+                "This is an estimate; your lender's figure may differ.", "నెలకు EMI ≈ ${FinanceRules.rupees(emi)}, మొత్తం వడ్డీ ≈ ${FinanceRules.rupees(interest)}."))
+        }
+        Command.ExpenseUndo -> finance.removeLast()?.let {
+            ok(s(te, "Deleted the last entry: ${FinanceRules.rupees(it.amount)} ${it.category}.", "చివరి నమోదు తొలగించాను."))
+        } ?: fail(s(te, "There's nothing to delete.", "తొలగించడానికి ఏమీ లేదు."))
+        // ----- Feature 12: call assistant -----
+        Command.MissedCalls -> notifs(te) { ok(NotifRules.missedCalls(it, System.currentTimeMillis(), te)) }
+        is Command.CallNote -> {
+            val day = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.US))
+            val who = c.who.replaceFirstChar { it.uppercase() }
+            if (secretary.setList("call notes", secretary.list("call notes") + "$who — ${c.text} ($day)"))
+                ok(s(te, "Saved a call note for $who.", "$who కోసం కాల్ నోట్ సేవ్ చేశాను."))
+            else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        }
+        is Command.CallNotesRead -> {
+            val notes = secretary.list("call notes").filter { it.startsWith(c.who, true) }
+            if (notes.isEmpty()) ok(s(te, "No call notes for ${c.who}.", "${c.who} కోసం కాల్ నోట్స్ లేవు."))
+            else ok(notes.takeLast(5).joinToString(". ") { it.substringAfter(" — ") })
+        }
+        // ----- Feature 18: memory search / update -----
+        is Command.MemorySearch -> {
+            val hits = com.ultron.app.memory.MemoryRules.search(c.query, memory.all())
+            if (hits.isEmpty()) ok(s(te, "I don't remember anything about \"${c.query}\".", "\"${c.query}\" గురించి నాకు గుర్తు లేదు."))
+            else ok(s(te, "I remember: ", "నాకు గుర్తున్నది: ") + hits.take(3).joinToString(". ") { com.ultron.app.memory.MemoryRules.toYou(it.text) } + ".")
+        }
+        is Command.MemoryUpdate -> {
+            val hit = com.ultron.app.memory.MemoryRules.search(c.about, memory.all()).firstOrNull()
+            if (hit == null) fail(s(te, "I don't have a memory about \"${c.about}\". Say \"remember …\" to add one.", "ఆ జ్ఞాపకం లేదు."))
+            else memory.update(hit.id, c.text)?.let { ok(s(te, "Updated. I now remember: ${com.ultron.app.memory.MemoryRules.toYou(it.text)}.", "మార్చాను.")) }
+                ?: fail(s(te, "Couldn't update it.", "మార్చలేకపోయాను."))
+        }
         // ----- Feature 07: public GitHub info -----
         is Command.DevStatus -> {
             val repo = prefs.devRepo
@@ -209,6 +263,8 @@ class FeatureExecutor(private val ctx: Context) {
     }
 
     val projects = ProjectStore(ctx)
+    private val finance = FinanceStore(ctx)
+    private val memory = com.ultron.app.memory.MemoryStore(ctx)
     private fun projectsSummary(): List<String> = projects.all().map { ProjectRules.line(it, java.time.LocalDate.now()) }
 
     private fun project(name: String, te: Boolean, block: (ProjectRules.Project) -> ActionResult): ActionResult {
