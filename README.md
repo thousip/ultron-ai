@@ -24,7 +24,9 @@ A personal AI companion and Android launcher, built with Kotlin and Jetpack Comp
 | `docs/architecture.md` | Proposed app structure |
 | `docs/roadmap.md` | Milestones M0–M10, each with a test |
 | `docs/android16-permissions.md` | Android 16 limits and the permissions we need |
-| `docs/decisions.md` | Open questions and choices already agreed |
+| `docs/decisions.md` | Choices already agreed + D1–D4 (proposed, with pros and cons) |
+| `docs/M0-plan.md` | Plan for milestone M0: minimal app + free GitHub Actions build |
+| `docs/PROJECT-SUMMARY.md` | One-page overview of everything |
 | `DEVLOG.md` | Dated log of what was done |
 
 ## Ground rules

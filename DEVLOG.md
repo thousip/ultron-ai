@@ -10,3 +10,13 @@
 - **Not done:** no app code, no build, no on-phone testing.
 - Added docs/PROJECT-SUMMARY.md (one-page overview); repo pushed to private GitHub thousip/ultron-ai.
 - **Next:** answer D1–D4 in `docs/decisions.md`, then start M0.
+
+## 2026-12-04: Decisions review
+
+- Reviewed all docs. Proposed answers for D1–D4, with pros and cons (`docs/decisions.md`):
+  - **D1:** GitHub Actions + a fixed signing key
+  - **D2:** "Sonu" with Vosk on the phone
+  - **D3:** layered PNGs
+  - **D4:** optional Gemini free tier
+- Proposed **M1.5**, an early wake-word test, because the wake word is the biggest risk.
+- Wrote `docs/M0-plan.md`. **M0 is not started**; it waits for your approval.

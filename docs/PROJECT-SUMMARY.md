@@ -116,10 +116,12 @@ wakeword: Vosk foreground service ("Sonu"), on the phone only
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | Where to build the app | **GitHub Actions (free)**. Phone RAM is too tight for Gradle. |
-| D2 | Wake word | **"Hey Sonu"**: fewer false triggers. Test both. |
-| D3 | Character art format | Separate layers (eyes, mouth) for real blinking and lip movement |
-| D4 | Free Gemini API key at M4 | Yes, optional. ULTRON still works offline. |
+| D1 | Where to build the app | **GitHub Actions (free)**. Phone RAM is too tight for Gradle. A fixed signing key is kept in GitHub secrets. |
+| D2 | Wake word | **"Sonu"**, detected on the phone with Vosk; tested early at M1.5; openWakeWord as backup |
+| D3 | Character art format | **Layered PNGs** (base, eyes ×3, mouth ×3). Starting from one image is OK. |
+| D4 | AI brain | **Optional Gemini free tier** from M4. Key stays on the phone; ULTRON works offline without it. |
+
+**Status: PROPOSED, waiting for your approval.** The pros and cons are in [decisions.md](decisions.md).
 
 ## 7. Android 16 limits ([android16-permissions](android16-permissions.md))
 
@@ -146,6 +148,7 @@ wakeword: Vosk foreground service ("Sonu"), on the phone only
 |---|---|---|
 | M0 | Build pipeline + "Hello ULTRON" | The APK installs and opens |
 | M1 | Animated character home screen | It blinks and breathes smoothly |
+| M1.5 | Early "Sonu" wake-word test (proposed) | We know if Vosk detects "Sonu" |
 | M2 | Push-to-talk voice + spoken reply | English works; Telugu checked |
 | M3 | Offline router + 8 safe actions | True results reported |
 | M4 | Personality through the optional free LLM | Natural chat with an offline fallback |
@@ -160,7 +163,9 @@ wakeword: Vosk foreground service ("Sonu"), on the phone only
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| "sonu" missing from Vosk's vocabulary | The wake word may not work | Test early (M5a). Fallbacks: "Hey Sonu", another model, or a custom openWakeWord model |
+| "sonu" missing from Vosk's vocabulary | The wake word may not work | Test early (M1.5). Fallbacks that keep "Sonu": similar spellings, another model, or a custom openWakeWord model |
+| New signing key on every build | Updates fail; you'd have to uninstall | A fixed signing key stored in GitHub secrets (M0) |
+| Free-tier AI may use your chat text | Privacy | Warning in the app, an on/off switch, never send private data |
 | ColorOS kills the background service | No wake word with the screen off | Battery and auto-launch settings, a persistent notification; test at M5b |
 | Battery drain from always-on listening | Phone usability | Skip silent audio, measure at M5c |
 | Telugu speech recognition or voice output unavailable | Weaker Telugu support | Check at M2; fall back to typed or English replies |
@@ -171,10 +176,13 @@ wakeword: Vosk foreground service ("Sonu"), on the phone only
 
 ## 10. Next recommended milestone: **M0**
 
-**Prerequisite:** your answers to D1–D4.
+**Prerequisite:** your approval of D1–D4.
+
+**Full plan:** [M0-plan.md](M0-plan.md)
 
 **Steps**
-1. Create a minimal Kotlin + Compose project (target SDK 36).
+1. Create a minimal Kotlin + Compose project (target SDK 36, no permissions).
 2. Add a GitHub Actions workflow that builds a debug APK for free.
-3. Download the APK from the GitHub Actions page on your phone and install it.
-4. **Done when:** "Hello ULTRON" opens on your phone.
+3. Create a fixed signing key and store it in GitHub secrets.
+4. Download the APK from the GitHub Actions page on your phone and install it.
+5. **Done when:** "Hello ULTRON" opens, and a second build installs as an update.
