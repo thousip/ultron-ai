@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -253,6 +255,32 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
     // Android permission asked for by an action (e.g. Contacts to find "Amma"). Asked only when needed.
     val actionPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onPermissionResult(it) }
     LaunchedEffect(ui.permissionRequest) { ui.permissionRequest?.let { actionPermission.launch(it) } }
+
+    // Feature 11: the camera app takes ONE photo into ULTRON's private cache; you then decide whether it is sent.
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> vm.onPhotoTaken(ok) }
+    LaunchedEffect(ui.cameraRequest) {
+        ui.cameraRequest?.let { uri -> try { takePhoto.launch(uri) } catch (_: Exception) { vm.onPhotoTaken(false) } }
+    }
+    ui.photoConsent?.let { p ->
+        val thumb = remember(p.file) {
+            try {
+                android.graphics.BitmapFactory.decodeFile(p.file, android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 })?.asImageBitmap()
+            } catch (_: Exception) { null }
+        }
+        AlertDialog(
+            onDismissRequest = { vm.answerPhoto(false) },
+            title = { Text("Send this photo to Gemini?") },
+            text = {
+                Column {
+                    thumb?.let { androidx.compose.foundation.Image(it, contentDescription = "Your photo", modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)) }
+                    Text("Only this photo and your question go to Google Gemini (location data removed). " +
+                        "The photo is deleted from ULTRON afterwards. Don't send photos of cards, documents with ID numbers or other people without their OK.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.answerPhoto(true) }) { Text("Send") } },
+            dismissButton = { TextButton(onClick = { vm.answerPhoto(false) }) { Text("Don't send") } },
+        )
+    }
 
     // Actions that need your "yes" (alarm, call, message). Nothing happens until you tap Confirm.
     ui.pendingAction?.let { p ->

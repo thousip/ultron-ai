@@ -48,6 +48,9 @@ enum class VoiceLang(val tag: String, val short: String, val label: String) {
     ENGLISH("en-IN", "EN", "English"), TELUGU("te-IN", "తె", "తెలుగు (Telugu)")
 }
 
+/** A photo YOU just took, waiting for your approval before it goes to Gemini. */
+data class PhotoConsent(val file: String, val question: String, val te: Boolean)
+
 data class UiState(
     val state: CharacterState = CharacterState.IDLE,
     val panelsOpen: Boolean = false,
@@ -131,6 +134,9 @@ data class UiState(
     // phone actions (M3/M8)
     val pendingAction: PendingAction? = null,      // waiting for your Confirm / Cancel
     val permissionRequest: String? = null,         // Android permission the home screen should ask for
+    val cameraRequest: android.net.Uri? = null,    // Feature 11: the home screen opens the camera app for this file
+    val photoConsent: PhotoConsent? = null,        // Feature 11: "Send this photo?" — nothing is sent before you approve
+    val onlineResearch: Boolean = false,           // Feature 09: Wikipedia lookups allowed
     // other
     val device: DeviceInfo = DeviceInfo(),
     val message: String? = null,

@@ -85,4 +85,8 @@ class Prefs(context: Context) {
     var devRepo: String
         get() = p.getString("dev_repo", null) ?: com.ultron.app.features.DevRules.DEFAULT_REPO
         set(v) = p.edit().putString("dev_repo", v).apply()
+    /** Feature 09: Wikipedia lookups allowed (only the spoken topic is sent). Off by default. */
+    var onlineResearch: Boolean
+        get() = p.getBoolean("online_research", false)
+        set(v) = p.edit().putBoolean("online_research", v).apply()
 }

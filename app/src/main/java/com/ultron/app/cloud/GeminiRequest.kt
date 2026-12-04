@@ -46,9 +46,11 @@ object GeminiRequest {
     }
 
     /** The JSON body: persona + only this one message. */
-    fun body(text: String, model: String = DEFAULT_MODEL, system: String = PERSONA): String =
+    /** [imageJpegB64]: one photo YOU took and approved (Feature 11), sent inline; otherwise text only. */
+    fun body(text: String, model: String = DEFAULT_MODEL, system: String = PERSONA, imageJpegB64: String? = null): String =
         """{"systemInstruction":{"parts":[{"text":"${escape(system)}"}]},""" +
-            """"contents":[{"role":"user","parts":[{"text":"${escape(text.trim())}"}]}],""" +
+            """"contents":[{"role":"user","parts":[{"text":"${escape(text.trim())}"}""" +
+            (imageJpegB64?.let { """,{"inline_data":{"mime_type":"image/jpeg","data":"$it"}}""" } ?: "") + """]}],""" +
             """"generationConfig":{"maxOutputTokens":$MAX_OUTPUT_TOKENS,"temperature":0.7${thinking(model)}}}"""
 
     /** Gemini 2.5 Flash / Flash-Lite can switch thinking off (budget 0). Other models keep their default. */

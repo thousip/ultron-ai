@@ -33,8 +33,10 @@ class CloudClient(
     private fun label(t: CloudTarget) = "${t.kind.label} · ${t.model}"
 
     /** Tries each target in order. Returns the first answer, or the most useful error. */
-    fun ask(text: String, route: List<CloudTarget>, deadlineMs: Long = CloudPolicy.DEADLINE_MS, system: String = GeminiRequest.PERSONA): Result {
-        if (route.isEmpty()) return Result.Err("no cloud provider is set up", 0)
+    fun ask(text: String, route: List<CloudTarget>, deadlineMs: Long = CloudPolicy.DEADLINE_MS, system: String = GeminiRequest.PERSONA, imageJpegB64: String? = null): Result {
+        // Photos go only to Gemini (the backup providers' free models are text-only).
+        val route = if (imageJpegB64 != null) route.filter { !it.kind.openAi } else route
+        if (route.isEmpty()) return Result.Err(if (imageJpegB64 != null) "photos need a Gemini key" else "no cloud provider is set up", 0)
         val start = now()
         var last: Result.Err? = null
         var tried: CloudTarget? = null
@@ -52,7 +54,7 @@ class CloudClient(
             while (true) {
                 val left = deadlineMs - (now() - start)
                 if (left < 1500) return last ?: Result.Err(CloudPolicy.describe(CloudPolicy.TIMEOUT, null, t.kind.label, t.model), CloudPolicy.TIMEOUT)
-                val r = once(text, t, minOf(CloudPolicy.CONNECT_MS.toLong(), left).toInt(), minOf(CloudPolicy.READ_MS.toLong(), left).toInt(), system)
+                val r = once(text, t, minOf(CloudPolicy.CONNECT_MS.toLong(), left).toInt(), minOf(CloudPolicy.READ_MS.toLong(), left).toInt(), system, imageJpegB64)
                 if (r is Result.Ok) return r
                 last = r as Result.Err
                 if (!CloudPolicy.retryable(r.code) || attempt >= CloudPolicy.MAX_RETRIES) break
@@ -66,10 +68,10 @@ class CloudClient(
         return last ?: Result.Err("no answer", 0)
     }
 
-    private fun once(text: String, t: CloudTarget, connectMs: Int, readMs: Int, system: String): Result {
+    private fun once(text: String, t: CloudTarget, connectMs: Int, readMs: Int, system: String, image: String? = null): Result {
         val t0 = now()
         val url = if (t.kind.openAi) OpenAiRequest.endpoint(t.kind) else GeminiRequest.endpoint(t.model)
-        val body = if (t.kind.openAi) OpenAiRequest.body(text, t.model, system) else GeminiRequest.body(text, t.model, system)
+        val body = if (t.kind.openAi) OpenAiRequest.body(text, t.model, system) else GeminiRequest.body(text, t.model, system, image)
         val resp = http.request("POST", url, headers(t), body, connectMs, readMs)
         val ms = now() - t0
         if (resp.code !in 200..299) {

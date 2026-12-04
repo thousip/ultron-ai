@@ -180,12 +180,32 @@ class FeatureExecutor(private val ctx: Context) {
             if (c.project == null) ok(all.joinToString(" ") { ProjectRules.report(it, java.time.LocalDate.now(), te) })
             else project(c.project, te) { p -> ok(ProjectRules.report(p, java.time.LocalDate.now(), te)) }
         }
+        // ----- Feature 09: Wikipedia (only with your switch; only the topic is sent) -----
+        is Command.Research -> if (!prefs.onlineResearch) fail(s(te,
+            "Online research is off. Turn it on in Settings → Research; only the topic you say is sent to Wikipedia.",
+            "Settings → Research లో ఆన్ చేయి."))
+        else withContext(Dispatchers.IO) { research(c.topic, te) }
         // ----- Feature 07: public GitHub info -----
         is Command.DevStatus -> {
             val repo = prefs.devRepo
             ok(withContext(Dispatchers.IO) { DevClient().status(repo, c.what) }, verified = false)
         }
         else -> fail(s(te, "I can't do that yet.", "అది ఇంకా చేయలేను."))
+    }
+
+    private fun research(topic: String, teWiki: Boolean): ActionResult {
+        val http = com.ultron.app.cloud.CloudClient.UrlHttp()
+        val h = mapOf("User-Agent" to "ULTRON-Android (personal assistant)", "Accept" to "application/json")
+        fun get(u: String) = http.request("GET", u, h, null, com.ultron.app.cloud.CloudPolicy.CONNECT_MS, com.ultron.app.cloud.CloudPolicy.READ_MS)
+        val sr = get(StudioRules.searchUrl(topic, teWiki))
+        com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.CLOUD, "Wikipedia search: ${if (sr.code > 0) "HTTP ${sr.code}" else "no connection"}")
+        if (sr.code != 200) return fail(s(teWiki, if (sr.code == com.ultron.app.cloud.CloudPolicy.NO_INTERNET) "No internet connection." else "Wikipedia didn't answer (HTTP ${sr.code}).", "వికీపీడియా స్పందించలేదు."))
+        val title = StudioRules.firstTitle(sr.body) ?: return ok(s(teWiki, "Wikipedia has nothing on \"$topic\".", "\"$topic\" గురించి వికీపీడియాలో లేదు."))
+        val sum = get(StudioRules.summaryUrl(title, teWiki))
+        val ex = if (sum.code == 200) StudioRules.extract(sum.body) else null
+        val src = StudioRules.pageUrl(title, teWiki)
+        return if (ex == null) ok(s(teWiki, "Wikipedia's page \"$title\" has several meanings; say the topic more exactly. Source: $src", "మరింత స్పష్టంగా చెప్పు. $src"))
+        else ok(StudioRules.shorten(ex) + "\n" + s(teWiki, "Source: Wikipedia — $src", "మూలం: వికీపీడియా — $src"))
     }
 
     val projects = ProjectStore(ctx)

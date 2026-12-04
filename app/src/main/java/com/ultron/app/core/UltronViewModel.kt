@@ -76,6 +76,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             backupModel = prefs.backupModel,
             filesFolder = prefs.filesFolder.takeIf { it.isNotBlank() }?.let { Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifBlank { "chosen folder" } },
             devRepo = prefs.devRepo,
+            onlineResearch = prefs.onlineResearch,
             phoneControl = prefs.phoneControl, handsFree = prefs.handsFree, wakeAck = prefs.wakeAck, onlineFirst = prefs.onlineFirst,
             wakeSensitivity = WakeWord.Sensitivity.entries.firstOrNull { it.name == prefs.wakeSensitivity } ?: WakeWord.Sensitivity.NORMAL,
             wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
@@ -310,6 +311,9 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                         else runCommand(parsed, userTe, question, lastAnswer)
                     }
                     is Command.SuggestReply -> suggestReply(cmd.who, userTe)
+                    is Command.CameraLook -> cameraLook(cmd.question, userTe)
+                    is Command.Compose -> compose(cmd, userTe)
+                    is Command.Translate -> translate(cmd, userTe)
                     is Command.DevAsk -> devAsk(cmd.text, userTe)
                     is Command.DevTask -> devTask(cmd.text, userTe)
                     Command.DevWatchBuild -> watchBuild(userTe)
@@ -802,6 +806,97 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             delay(250)
             if (svc.foreground().first.let { it.isNotEmpty() && it != start }) { delay(600); return }
         }
+    }
+
+    // ---------- Feature 11: camera vision (per-photo consent) ----------
+    private fun photoDir() = java.io.File(getApplication<Application>().cacheDir, "photos").apply { mkdirs() }
+
+    private fun cameraLook(question: String, te: Boolean) {
+        if (!_ui.value.cloudAi || route().none { !it.kind.openAi }) return respond(
+            if (te) "కెమెరా విజన్‌కి Cloud AI (Gemini కీ) కావాలి." else
+                "Camera vision needs Cloud AI with a Gemini key. You'll approve every photo before it is sent.",
+            te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        photoDir().listFiles()?.forEach { it.delete() }
+        val f = java.io.File(photoDir(), "look-${System.currentTimeMillis()}.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.files", f)
+        pendingPhoto = PhotoConsent(f.absolutePath, question, te)
+        _ui.update { it.copy(cameraRequest = uri) }
+        respond(if (te) "కెమెరా తెరుస్తున్నాను. ఫోటో తీయి." else "Opening the camera. Take the photo; I'll ask before sending it.",
+            te, CharacterState.WORKING, ReplyCategory.ACTION_DONE)
+    }
+
+    private var pendingPhoto: PhotoConsent? = null
+
+    /** Called by the home screen when the camera app returns. */
+    fun onPhotoTaken(ok: Boolean) {
+        _ui.update { it.copy(cameraRequest = null) }
+        val p = pendingPhoto ?: return
+        pendingPhoto = null
+        val f = java.io.File(p.file)
+        if (!ok || !f.exists() || f.length() == 0L) { f.delete(); return showMessage("No photo taken. Nothing was sent.") }
+        _ui.update { it.copy(photoConsent = p) }
+    }
+
+    /** Your answer to "Send this photo to Gemini?". The photo file is deleted afterwards either way. */
+    fun answerPhoto(send: Boolean) {
+        val p = _ui.value.photoConsent ?: return
+        _ui.update { it.copy(photoConsent = null) }
+        val f = java.io.File(p.file)
+        if (!send) { f.delete(); return respond(if (p.te) "సరే, ఫోటో పంపలేదు, తొలగించాను." else "Okay — not sent, and the photo is deleted.", p.te, CharacterState.IDLE, ReplyCategory.INFO) }
+        viewModelScope.launch {
+            _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING) }
+            val b64 = withContext(Dispatchers.IO) { com.ultron.app.features.PhotoPrep.jpegBase64(f) }
+            f.delete()
+            if (b64 == null) { _ui.update { it.copy(cloudBusy = false) }; return@launch respond("I couldn't read the photo.", false, CharacterState.ERROR, ReplyCategory.ACTION_FAILED) }
+            val q = p.question + if (p.te) " Answer in Telugu." else ""
+            val res = withContext(Dispatchers.IO) { cloud.ask(q, route(), deadlineMs = 25_000, imageJpegB64 = b64) }
+            _ui.update { it.copy(cloudBusy = false) }
+            when (res) {
+                is CloudClient.Result.Ok -> respond(res.text, p.te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+                is CloudClient.Result.Err -> respond("Camera vision failed: ${res.message}.", false, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+            }
+        }
+    }
+
+    // ---------- Features 15/16: content studio and translator (Cloud AI if on, otherwise offline) ----------
+    private suspend fun cloudWith(prompt: String, system: String): String? {
+        if (!_ui.value.cloudAi) return null
+        val r = route(); if (r.isEmpty()) return null
+        _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING) }
+        val res = withContext(Dispatchers.IO) { cloud.ask(prompt, r, system = system) }
+        _ui.update { it.copy(cloudBusy = false) }
+        return (res as? CloudClient.Result.Ok)?.text ?: run { showMessage("Cloud AI failed: ${(res as CloudClient.Result.Err).message}. Used the offline version."); null }
+    }
+
+    private suspend fun compose(c: Command.Compose, te: Boolean) {
+        val S = com.ultron.app.features.StudioRules
+        val text = cloudWith(S.contentPrompt(c.kind, c.topic, te), S.CONTENT_PERSONA) ?: S.template(c.kind, c.topic)
+        copyToClipboard(text)
+        respond(text, CompanionBrain.isTelugu(text), CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
+        showMessage("Copied to the clipboard.")
+    }
+
+    private suspend fun translate(c: Command.Translate, te: Boolean) {
+        val S = com.ultron.app.features.StudioRules
+        val offline = S.offlineTranslate(c.text, c.toTelugu)
+        val out = offline ?: cloudWith(S.translatePrompt(c.text, c.toTelugu), S.TRANSLATE_PERSONA)
+        if (out == null) return respond(
+            if (_ui.value.cloudAi) "I couldn't translate that right now." else
+                "Offline I only know common phrases (like \"thank you\" or \"how are you\"). Turn on Cloud AI for anything else.",
+            te, CharacterState.EXPLAINING, ReplyCategory.ACTION_FAILED)
+        copyToClipboard(out)
+        respond(out, c.toTelugu, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
+    }
+
+    private fun copyToClipboard(text: String) {
+        val cm = getApplication<Application>().getSystemService(android.content.ClipboardManager::class.java) ?: return
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("ULTRON", text))
+    }
+
+    fun setOnlineResearch(on: Boolean) {
+        prefs.onlineResearch = on
+        _ui.update { it.copy(onlineResearch = on) }
+        showMessage(if (on) "Research ON: only the topic you say is sent to Wikipedia." else "Research OFF.")
     }
 
     // ---------- Feature 07: coding partner ----------

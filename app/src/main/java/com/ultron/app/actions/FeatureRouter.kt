@@ -201,3 +201,27 @@ object WorkRouter {
         return null
     }
 }
+
+/** Phrases for research, camera, content and translation (Features 09/11/15/16). */
+object StudioRouter {
+    private val KINDS = mapOf(
+        "caption" to "caption", "instagram caption" to "caption", "post" to "post", "social media post" to "post", "tweet" to "post",
+        "poem" to "poem", "short poem" to "poem", "story" to "story", "short story" to "story", "email" to "email", "mail" to "email",
+        "message" to "wish", "wish" to "wish", "greeting" to "wish", "birthday wish" to "birthday", "birthday message" to "birthday",
+        "product description" to "product", "description" to "product", "slogan" to "slogan", "tagline" to "slogan", "joke" to "joke",
+    )
+
+    fun parse(t: String): Command? {
+        Regex("^(?:research|look up|search wikipedia for|wikipedia|find information (?:about|on)|tell me facts about)(?: about)? (.+)$").find(t)?.let { return Command.Research(it.groupValues[1].trim()) }
+        if (Regex("^(?:what am i looking at|what is this(?: thing)?|look at this|use the camera|what do you see|identify this)$").matches(t)) return Command.CameraLook("What is in this photo? Answer in 2–3 short sentences.")
+        if (Regex("^(?:read|read out) (?:this|the) (?:text|label|sign|page|board)(?: with the camera)?$").matches(t)) return Command.CameraLook("Read the text in this photo exactly, then give a one-line summary.")
+        Regex("^(?:translate|say) (.+?) (?:in|into|to) (telugu|english)$").find(t)?.let { return Command.Translate(it.groupValues[1].trim(), it.groupValues[2] == "telugu") }
+        Regex("^how do (?:you|i) say (.+?) in (telugu|english)$").find(t)?.let { return Command.Translate(it.groupValues[1].trim(), it.groupValues[2] == "telugu") }
+        Regex("^(?:తెలుగులో|telugulo) (.+)$").find(t)?.let { return Command.Translate(it.groupValues[1].trim(), true) }
+        Regex("^(?:write|make|create|compose|give me) (?:a |an |me a |me an )?(.+?) (?:about|for|on) (.+)$").find(t)?.let { m ->
+            val kind = KINDS[m.groupValues[1].trim()] ?: return@let
+            return Command.Compose(kind, m.groupValues[2].trim())
+        }
+        return null
+    }
+}

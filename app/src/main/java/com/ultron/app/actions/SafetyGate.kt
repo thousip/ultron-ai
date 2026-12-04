@@ -21,6 +21,9 @@ object SafetyGate {
         is Command.ProjectItem -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.DevAsk -> if (isSensitiveText(c.text) || com.ultron.app.diag.DiagLog.redact(c.text) != c.text) Level.BLOCKED else Level.SAFE
         is Command.DevTask -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
+        is Command.Research -> if (isSensitiveText(c.topic)) Level.BLOCKED else Level.SAFE
+        is Command.Compose -> if (isSensitiveText(c.topic)) Level.BLOCKED else Level.SAFE
+        is Command.Translate -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.ReminderAdd -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.ListAdd -> if (isSensitiveText(c.item)) Level.BLOCKED else Level.SAFE
         // A chain is as strict as its strictest step.

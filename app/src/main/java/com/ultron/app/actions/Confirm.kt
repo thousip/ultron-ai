@@ -90,6 +90,10 @@ object Confirm {
         Command.DevWatchBuild -> "Watching the build…"
         is Command.DevAsk -> "Asking the coding helper…"
         is Command.DevTask -> "Preparing the task…"
+        is Command.Research -> "Looking it up on Wikipedia…"
+        is Command.CameraLook -> "Opening the camera…"
+        is Command.Compose -> "Writing…"
+        is Command.Translate -> "Translating…"
         else -> "Working…"
     }
 }

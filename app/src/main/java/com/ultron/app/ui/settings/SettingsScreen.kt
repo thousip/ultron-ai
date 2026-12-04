@@ -258,6 +258,14 @@ fun SettingsScreen(
         Item(if (ui.phoneControl) "Voice phone control: ON · tap to turn off" else "Voice phone control: OFF · tap to turn on", onClick = { vm.setPhoneControl(!ui.phoneControl) })
         if (ui.phoneControl && !ui.screenEnabled) Item("Turn on \"ULTRON screen reader\" in Accessibility", onClick = onOpenAccessibility)
 
+        Section("Research · optional")
+        Info("\"Research …\" / \"look up …\" reads a short Wikipedia summary with its source link. Only the topic you say is sent to " +
+            "Wikipedia (free, no key). Off by default.")
+        Item(
+            if (ui.onlineResearch) "Wikipedia research: ON · tap to turn off" else "Wikipedia research: OFF · tap to turn on",
+            onClick = { vm.setOnlineResearch(!ui.onlineResearch) },
+        )
+
         Section("Coding partner")
         Info("Say \"build status\", \"latest commit\", \"open issues\", \"watch the build\" — ULTRON reads PUBLIC GitHub info for the " +
             "repository below (no token is stored in the app). \"Explain this error …\" / \"write tests for …\" use Cloud AI (only that text). " +

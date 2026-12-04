@@ -97,6 +97,18 @@ sealed interface Command {
     /** Save a task for Claude Code and open Android's share sheet with it. */
     data class DevTask(val text: String) : Command
 
+    // ----- Web researcher (Feature 09): Wikipedia, only with your "online research" switch -----
+    data class Research(val topic: String) : Command
+
+    // ----- Camera vision (Feature 11): YOU take the photo; it's sent only after you approve it -----
+    data class CameraLook(val question: String) : Command
+
+    // ----- Content studio (Feature 15) -----
+    data class Compose(val kind: String, val topic: String) : Command
+
+    // ----- Translator (Feature 16): English ⇄ Telugu -----
+    data class Translate(val text: String, val toTelugu: Boolean) : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }
