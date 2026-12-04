@@ -3,8 +3,11 @@ package com.ultron.app.character
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.PointF
+import android.media.FaceDetector
 import android.net.Uri
 import androidx.compose.ui.graphics.asImageBitmap
+import com.ultron.app.anim.Rig
 import com.ultron.app.core.CharacterCard
 import com.ultron.app.core.CharacterInfo
 import com.ultron.app.core.CharacterLayers
@@ -66,6 +69,7 @@ class CharacterRepository(private val context: Context) {
             val size = sizeOf(tmp) ?: run { tmp.delete(); return@withContext "That file isn't an image ULTRON can read." }
             File(dir, BASE).delete()
             File(dir, EYES).delete() // an old blink layer wouldn't match a new image
+            File(dir, RIG).delete()  // new image → its face points are found again
             if (!tmp.renameTo(File(dir, BASE))) return@withContext "Couldn't save the image."
             File(dir, NAME).writeText(name)
             "$name saved (${size.first}×${size.second})."
@@ -80,6 +84,7 @@ class CharacterRepository(private val context: Context) {
         try {
             val dir = File(root, id).apply { mkdirs() }
             File(dir, BASE).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(dir, RIG).delete()
             File(dir, NAME).writeText(name)
             if (sizeOf(File(dir, BASE)) == null) "Couldn't save $name." else "$name saved."
         } catch (e: Exception) {
@@ -116,14 +121,72 @@ class CharacterRepository(private val context: Context) {
     }
 
     suspend fun load(id: String): CharacterLayers? = withContext(Dispatchers.IO) {
-        builtIns.firstOrNull { it.id == id }?.let { return@withContext CharacterLayers(vector = it.vector) }
+        builtIns.firstOrNull { it.id == id }?.let { return@withContext CharacterLayers(vector = it.vector, id = id) }
         val dir = File(root, id)
         val base = decode(File(dir, BASE), 2048) ?: return@withContext null
+        val rigFile = File(dir, RIG)
+        val rig = Rig.parse(rigFile.takeIf(File::exists)?.readText()) ?: guessRig(base).also { rigFile.writeText(it.serialize()) }
         CharacterLayers(
             base = base.asImageBitmap(),
             baseIsCutout = base.hasAlpha(),
             eyesClosed = decode(File(dir, EYES), 2048)?.asImageBitmap(),
+            rig = rig,
+            id = id,
         )
+    }
+
+    /** Saves face/body points you placed in the Studio. Returns a verified result. */
+    suspend fun saveRig(id: String, rig: Rig): String = withContext(Dispatchers.IO) {
+        val dir = File(root, id)
+        if (!File(dir, BASE).exists()) return@withContext "Only your own image characters have face points."
+        File(dir, RIG).writeText(rig.serialize())
+        if (Rig.parse(File(dir, RIG).readText()) == rig) "Face points saved." else "Couldn't save the face points."
+    }
+
+    /** Forgets edited points and finds them again automatically. */
+    suspend fun resetRig(id: String): Rig? = withContext(Dispatchers.IO) {
+        val dir = File(root, id)
+        val base = decode(File(dir, BASE), 2048) ?: return@withContext null
+        guessRig(base).also { File(dir, RIG).writeText(it.serialize()) }
+    }
+
+    /**
+     * Finds starting face points, on the phone only:
+     * 1. Android's built-in face detector (works best on realistic faces);
+     * 2. for a cut-out (transparent background), the visible figure's outline;
+     * 3. otherwise a standard standing-figure layout. You can drag the points in the Studio.
+     */
+    private fun guessRig(bmp: Bitmap): Rig {
+        try {
+            val scale = minOf(1f, 640f / bmp.width)
+            var w = (bmp.width * scale).toInt()
+            if (w % 2 == 1) w -= 1
+            val h = (bmp.height * w / bmp.width.toFloat()).toInt()
+            val small = Bitmap.createScaledBitmap(bmp, w, h, true).copy(Bitmap.Config.RGB_565, false)
+            val faces = arrayOfNulls<FaceDetector.Face>(1)
+            val found = FaceDetector(w, h, 1).findFaces(small, faces)
+            small.recycle()
+            val f = faces[0]
+            if (found > 0 && f != null && f.confidence() >= 0.45f && f.eyesDistance() > w * 0.02f) {
+                val mid = PointF().also { f.getMidPoint(it) }
+                return Rig.fromFace(mid.x, mid.y, f.eyesDistance(), w, h)
+            }
+        } catch (e: Exception) {
+            // fall through to the layout guess
+        }
+        if (bmp.hasAlpha()) {
+            val small = Bitmap.createScaledBitmap(bmp, 128, maxOf(1, 128 * bmp.height / bmp.width), false)
+            var l = small.width; var t = small.height; var r = -1; var b = -1
+            for (y in 0 until small.height) for (x in 0 until small.width) {
+                if ((small.getPixel(x, y) ushr 24) > 40) {
+                    if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y
+                }
+            }
+            val sw = small.width.toFloat(); val sh = small.height.toFloat()
+            small.recycle()
+            if (r > l && b > t) return Rig.guess(l / sw, t / sh, (r + 1) / sw, (b + 1) / sh, cutout = true)
+        }
+        return Rig.guess()
     }
 
     /** Reads a picked photo (for the toon filter) without saving it. */
@@ -159,5 +222,6 @@ class CharacterRepository(private val context: Context) {
         private const val BASE = "base.img"
         private const val EYES = "eyes_closed.img"
         private const val NAME = "name.txt"
+        private const val RIG = "rig.txt"
     }
 }

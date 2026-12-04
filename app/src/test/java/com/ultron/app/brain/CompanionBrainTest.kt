@@ -47,4 +47,20 @@ class CompanionBrainTest {
         val r = CompanionBrain.reply("open youtube", device, false)
         assertTrue(r.text.contains("can't control the phone yet"))
     }
+
+    @Test fun repliesCarryCategories() {
+        assertEquals(com.ultron.app.anim.ReplyCategory.GREETING, CompanionBrain.reply("hello", device, false).category)
+        assertEquals(com.ultron.app.anim.ReplyCategory.JOKE, CompanionBrain.reply("tell me a joke", device, false).category)
+        assertEquals(com.ultron.app.anim.ReplyCategory.FAREWELL, CompanionBrain.reply("bye", device, false).category)
+        assertEquals(com.ultron.app.anim.ReplyCategory.THANKS, CompanionBrain.reply("thank you", device, false).category)
+        assertEquals(com.ultron.app.anim.ReplyCategory.SUPPORT, CompanionBrain.reply("I am sad", device, false).category)
+        assertEquals(com.ultron.app.anim.ReplyCategory.UNKNOWN, CompanionBrain.reply("purple elephants", device, false).category)
+    }
+
+    @Test fun recognisesQuestions() {
+        assertTrue(CompanionBrain.isQuestion("what time is it"))
+        assertTrue(CompanionBrain.isQuestion("you ok?"))
+        assertTrue(CompanionBrain.isQuestion("నువ్వు ఎలా ఉన్నావు"))
+        assertFalse(CompanionBrain.isQuestion("tell me a joke"))
+    }
 }

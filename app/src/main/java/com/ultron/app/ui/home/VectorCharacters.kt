@@ -12,43 +12,32 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import com.ultron.app.core.CharacterState
+import com.ultron.app.anim.Pose
 import com.ultron.app.core.VectorStyle
 import com.ultron.app.ui.theme.UltronColors
-import kotlin.math.sin
 
-/** A facial expression for the built-in characters. The mouth shape is fixed per mood (no talking mouth). */
-data class Expression(
-    val eyeOpen: Float = 1f,       // 0 closed … 1 open … 1.15 wide
+/** Face values for the built-in characters, taken from the shared animation [Pose]. Mouth shape only (no talking mouth). */
+data class VectorFace(
+    val eyeOpen: Float = 1f,       // 0 closed … 1 open … 1.2 wide
     val happyEyes: Boolean = false, // ^ ^ smiling eyes
     val lookX: Float = 0f,          // -1 left … 1 right
     val lookY: Float = 0f,          // -1 up … 1 down
     val brow: Float = 0f,           // -1 worried/soft … 0 neutral … 1 determined
+    val browUp: Float = 0f,         // -1 lowered … 1 raised
     val smile: Float = 0.3f,        // -1 frown … 1 big smile
     val blush: Boolean = false,
 )
 
-fun expressionFor(state: CharacterState, blink: Boolean, t: Float): Expression {
-    val e = when (state) {
-        CharacterState.IDLE -> Expression(smile = 0.3f)
-        CharacterState.LISTENING -> Expression(eyeOpen = 1.15f, brow = 0.2f, smile = 0.25f)
-        CharacterState.THINKING -> Expression(eyeOpen = 0.85f, lookX = -0.7f, lookY = -0.7f, brow = 0.3f, smile = 0f)
-        CharacterState.GREETING -> Expression(happyEyes = true, smile = 0.9f, blush = true)
-        CharacterState.HAPPY -> Expression(happyEyes = true, smile = 1f, blush = true)
-        CharacterState.EXPLAINING -> Expression(lookX = sin(t * 0.8f) * 0.3f, smile = 0.4f, brow = 0.1f)
-        CharacterState.SUPPORTIVE -> Expression(eyeOpen = 0.85f, brow = -0.6f, smile = 0.5f, blush = true)
-        CharacterState.CONFIDENT -> Expression(eyeOpen = 0.8f, brow = 0.8f, smile = 0.6f)
-        CharacterState.SUCCESS -> Expression(happyEyes = true, smile = 1f)
-        CharacterState.ERROR -> Expression(brow = -1f, smile = -0.5f)
-        CharacterState.WORKING -> Expression(eyeOpen = 0.9f, lookY = 0.6f, brow = 0.4f, smile = 0.1f)
-    }
-    return if (blink && !e.happyEyes) e.copy(eyeOpen = 0.06f) else e
-}
+/** Same engine for every character: built-ins read their face from the animation pose. */
+fun faceFromPose(p: Pose) = VectorFace(
+    eyeOpen = p.eyeOpen, happyEyes = p.eyeSmile > 0.55f && p.eyeOpen > 0.3f, lookX = p.gazeX, lookY = p.gazeY,
+    brow = p.browTilt, browUp = p.browY, smile = p.mouth, blush = p.blush > 0.3f,
+)
 
 private val Glow = Color(0xFFFF6B6B)
 
 /** Draws one built-in character centred at [c] with size [r]. */
-fun DrawScope.drawVectorCharacter(style: VectorStyle, c: Offset, r: Float, e: Expression) {
+fun DrawScope.drawVectorCharacter(style: VectorStyle, c: Offset, r: Float, e: VectorFace) {
     when (style) {
         VectorStyle.CORE -> {
             drawCircle(Brush.radialGradient(listOf(Color(0xFF2A0707), Color.Black), c, r), r, c)
@@ -92,7 +81,7 @@ fun DrawScope.drawVectorCharacter(style: VectorStyle, c: Offset, r: Float, e: Ex
 }
 
 /** Glowing neon eyes (Core, Visor). */
-private fun DrawScope.eyesNeon(c: Offset, r: Float, e: Expression, spacing: Float, w: Float, h: Float, y: Float) {
+private fun DrawScope.eyesNeon(c: Offset, r: Float, e: VectorFace, spacing: Float, w: Float, h: Float, y: Float) {
     for (side in listOf(-1f, 1f)) {
         val ec = Offset(c.x + side * r * spacing + e.lookX * r * 0.05f, c.y + r * y + e.lookY * r * 0.05f)
         if (e.happyEyes) {
@@ -109,7 +98,7 @@ private fun DrawScope.eyesNeon(c: Offset, r: Float, e: Expression, spacing: Floa
 }
 
 /** Big round eyes with pupils (Spirit). */
-private fun DrawScope.eyesCute(c: Offset, r: Float, e: Expression) {
+private fun DrawScope.eyesCute(c: Offset, r: Float, e: VectorFace) {
     for (side in listOf(-1f, 1f)) {
         val ec = Offset(c.x + side * r * 0.36f, c.y - r * 0.12f)
         if (e.happyEyes) {
@@ -129,16 +118,16 @@ private fun DrawScope.eyesCute(c: Offset, r: Float, e: Expression) {
 }
 
 /** Eyebrow angle shows mood: inner end up = soft/worried, inner end down = determined. */
-private fun DrawScope.brow(ec: Offset, side: Float, r: Float, w: Float, h: Float, e: Expression) {
-    if (e.brow == 0f && !e.happyEyes) return
-    val y = ec.y - r * h * 0.85f - r * 0.06f
+private fun DrawScope.brow(ec: Offset, side: Float, r: Float, w: Float, h: Float, e: VectorFace) {
+    if (e.brow == 0f && e.browUp == 0f && !e.happyEyes) return
+    val y = ec.y - r * h * 0.85f - r * 0.06f - e.browUp * r * 0.06f
     val inner = Offset(ec.x - side * r * w * 0.45f, y + e.brow * r * 0.07f)
     val outer = Offset(ec.x + side * r * w * 0.45f, y - e.brow * r * 0.03f)
     drawLine(Glow.copy(alpha = 0.85f), inner, outer, r * 0.04f, StrokeCap.Round)
 }
 
 /** Mouth shape fixed per mood: smile, neutral or frown. It does not move with speech. */
-private fun DrawScope.mouthLine(c: Offset, r: Float, e: Expression, y: Float, w: Float) {
+private fun DrawScope.mouthLine(c: Offset, r: Float, e: VectorFace, y: Float, w: Float) {
     val my = c.y + r * y
     val path = Path().apply {
         moveTo(c.x - r * w, my)
@@ -153,6 +142,6 @@ fun VectorPreview(style: VectorStyle, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         drawRect(UltronColors.Black)
         val c = Offset(size.width / 2, size.height * 0.52f)
-        drawVectorCharacter(style, c, size.minDimension * 0.33f, Expression(happyEyes = true, smile = 0.8f))
+        drawVectorCharacter(style, c, size.minDimension * 0.33f, VectorFace(happyEyes = true, smile = 0.8f))
     }
 }

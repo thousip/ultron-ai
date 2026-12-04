@@ -33,7 +33,10 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = CharacterRepository(app)
     private val history = ConversationStore(app)
     private val _ui = MutableStateFlow(
-        UiState(muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech, selectedId = prefs.selectedCharacter),
+        UiState(
+            muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech, selectedId = prefs.selectedCharacter,
+            animIntensity = prefs.animIntensity, animSpeed = prefs.animSpeed,
+        ),
     )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
@@ -77,11 +80,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- screens ----------
-    fun setState(s: CharacterState) { moodJob?.cancel(); _ui.update { it.copy(state = s) } }
+    fun setState(s: CharacterState) { moodJob?.cancel(); _ui.update { it.copy(state = s, cue = AnimCue(it.cue.seq + 1)) } }
     fun togglePanels() = _ui.update { it.copy(panelsOpen = !it.panelsOpen) }
     fun expandPanel(p: PanelId?) = _ui.update { it.copy(expandedPanel = p) }
     fun openSettings(open: Boolean) = _ui.update { it.copy(settingsOpen = open) }
-    fun openStudio(open: Boolean) = _ui.update { it.copy(studioOpen = open, settingsOpen = false) }
+    fun openStudio(open: Boolean) = _ui.update {
+        it.copy(studioOpen = open, settingsOpen = false, studioPreview = if (open) it.layers else null)
+    }
     fun openChat(open: Boolean) = _ui.update { it.copy(chatOpen = open) }
     fun showMessage(m: String?) = _ui.update { it.copy(message = m) }
 
@@ -152,14 +157,15 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         val text = raw.trim()
         if (text.isEmpty()) return
         val userTe = CompanionBrain.isTelugu(text)
+        val question = CompanionBrain.isQuestion(text)
         addMessage(ChatMessage(Role.USER, text, System.currentTimeMillis(), userTe))
         moodJob?.cancel()
-        _ui.update { it.copy(state = CharacterState.THINKING) }
+        _ui.update { it.copy(state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
         viewModelScope.launch {
             delay(450)
             val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
             addMessage(ChatMessage(Role.ULTRON, reply.text, System.currentTimeMillis(), reply.telugu))
-            _ui.update { it.copy(state = reply.mood) }
+            _ui.update { it.copy(state = reply.mood, cue = AnimCue(it.cue.seq + 1, reply.category, question)) }
             if (_ui.value.muted) {
                 settleToIdle(3500)
             } else {
@@ -187,7 +193,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- moods ----------
     private fun showMood(s: CharacterState, ms: Long) {
         moodJob?.cancel()
-        _ui.update { it.copy(state = s) }
+        _ui.update { it.copy(state = s, cue = AnimCue(it.cue.seq + 1)) }
         settleToIdle(ms)
     }
 
@@ -210,7 +216,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         prefs.selectedCharacter = id
-        _ui.update { it.copy(selectedId = id, layers = layers) }
+        _ui.update { it.copy(selectedId = id, layers = layers, studioPreview = if (it.studioOpen) layers else it.studioPreview) }
         if (announce) {
             showMessage("${repo.info(id)?.name ?: "Character"} selected.")
             showMood(CharacterState.GREETING, 2500)
@@ -226,16 +232,43 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         if (r.contains("saved")) selectCharacter(CharacterRepository.MINE, announce = false)
     }
 
-    fun importEyes(uri: Uri) = viewModelScope.launch {
-        val id = _ui.value.selectedId
-        showMessage(repo.importEyesLayer(id, uri))
-        selectCharacter(id, announce = false)
+    // ---------- animation (Studio) ----------
+    fun setAnimIntensity(v: Float) { prefs.animIntensity = v; _ui.update { it.copy(animIntensity = v) } }
+    fun setAnimSpeed(v: Float) { prefs.animSpeed = v; _ui.update { it.copy(animSpeed = v) } }
+
+    /** Shows a character in the Studio preview without selecting it. */
+    fun previewCharacter(id: String) = viewModelScope.launch {
+        val layers = repo.load(id)
+        if (layers == null) showMessage("That character isn't available.") else _ui.update { it.copy(studioPreview = layers) }
+    }
+
+    /** Saves face points placed in the Studio, then reloads so home and preview use them. */
+    fun saveRig(id: String, rig: com.ultron.app.anim.Rig) = viewModelScope.launch {
+        showMessage(repo.saveRig(id, rig))
+        reloadRig(id)
+    }
+
+    fun resetRig(id: String) = viewModelScope.launch {
+        val r = repo.resetRig(id)
+        showMessage(if (r == null) "Couldn't find face points." else "Face points found again automatically (${r.source}).")
+        reloadRig(id)
+    }
+
+    private suspend fun reloadRig(id: String) {
+        val layers = repo.load(id) ?: return
+        _ui.update {
+            it.copy(
+                layers = if (it.selectedId == id) layers else it.layers,
+                studioPreview = if (it.studioPreview?.id == id) layers else it.studioPreview,
+            )
+        }
     }
 
     fun deleteCharacter(id: String) = viewModelScope.launch {
         showMessage(repo.delete(id))
         refreshCharacters()
-        if (_ui.value.selectedId == id) selectCharacter(DEFAULT_CHARACTER, announce = false)
+        if (_ui.value.selectedId == id) selectCharacter(DEFAULT_CHARACTER, announce = false).join()
+        _ui.update { if (it.studioPreview?.id == id) it.copy(studioPreview = it.layers) else it }
     }
 
     /** Runs the LOCAL toon filter on a photo and shows a preview. Nothing is saved until you confirm. */

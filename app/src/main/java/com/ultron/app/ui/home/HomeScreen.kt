@@ -112,7 +112,10 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
     }
 
     Box(Modifier.fillMaxSize().background(UltronColors.Black)) {
-        CharacterStage(ui.layers, ui.state, ui.level, Modifier.fillMaxSize())
+        CharacterStage(
+            ui.layers, ui.state, ui.level, Modifier.fillMaxSize(),
+            cue = ui.cue, speaking = ui.speaking, intensity = ui.animIntensity, speed = ui.animSpeed,
+        )
 
         Box(
             Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
@@ -174,14 +177,18 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         if (ui.studioOpen) {
             CharacterStudio(
                 ui = ui,
+                onPreview = { vm.previewCharacter(it) },
                 onSelect = { vm.selectCharacter(it) },
                 onRestoreDefault = { vm.restoreDefault() },
                 onImportMine = { vm.importMine(it) },
                 onPhotoForToon = { vm.makeToonPreview(it) },
                 onConfirmToon = { vm.confirmToon() },
                 onDiscardToon = { vm.discardToon() },
-                onImportEyes = { vm.importEyes(it) },
                 onDelete = { vm.deleteCharacter(it) },
+                onIntensity = { vm.setAnimIntensity(it) },
+                onSpeed = { vm.setAnimSpeed(it) },
+                onSaveRig = { id, rig -> vm.saveRig(id, rig) },
+                onResetRig = { vm.resetRig(it) },
                 onClose = { vm.openStudio(false) },
             )
         }

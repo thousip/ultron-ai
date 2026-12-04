@@ -1,13 +1,8 @@
 package com.ultron.app.core
 
 import androidx.compose.ui.graphics.ImageBitmap
-
-/** What ULTRON is doing or feeling right now. Each state has its own animation. No lip-sync. */
-enum class CharacterState(val label: String) {
-    IDLE("Idle"), LISTENING("Listening"), THINKING("Thinking"), GREETING("Greeting"), HAPPY("Happy"),
-    EXPLAINING("Explaining"), SUPPORTIVE("Supportive"), CONFIDENT("Confident"), SUCCESS("Success"),
-    ERROR("Error"), WORKING("Working"),
-}
+import com.ultron.app.anim.ReplyCategory
+import com.ultron.app.anim.Rig
 
 /** The four panels around the character. */
 enum class PanelId(val title: String, val glyph: String) {
@@ -25,8 +20,13 @@ data class CharacterLayers(
     val vector: VectorStyle? = null,
     val base: ImageBitmap? = null,
     val baseIsCutout: Boolean = false,   // true when the image has a transparent background
-    val eyesClosed: ImageBitmap? = null, // optional blink layer for image characters
+    val eyesClosed: ImageBitmap? = null, // M2 optional blink layer (not needed any more: blinking is automatic)
+    val rig: Rig? = null,                // face/body points that let the engine animate an image character
+    val id: String = DEFAULT_CHARACTER,
 )
+
+/** A conversation event for the animation engine. [seq] changes every time something new happens. */
+data class AnimCue(val seq: Int = 0, val category: ReplyCategory? = null, val question: Boolean = false)
 
 data class CharacterCard(val info: CharacterInfo, val thumb: ImageBitmap?)
 
@@ -59,6 +59,11 @@ data class UiState(
     val privateCharacters: List<CharacterCard> = emptyList(),
     val toonPreview: ImageBitmap? = null,
     val toonBusy: Boolean = false,
+    // animation
+    val cue: AnimCue = AnimCue(),
+    val animIntensity: Float = 1f,
+    val animSpeed: Float = 1f,
+    val studioPreview: CharacterLayers? = null, // character being previewed in the Studio (not yet selected)
     // voice
     val listening: Boolean = false,
     val partial: String = "",

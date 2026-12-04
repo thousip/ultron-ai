@@ -1,11 +1,12 @@
 package com.ultron.app.ui.home
 
+import android.graphics.Bitmap
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -15,132 +16,164 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.nativeCanvas
+import com.ultron.app.anim.AnimClip
+import com.ultron.app.anim.AnimContext
+import com.ultron.app.anim.AnimationController
+import com.ultron.app.anim.AnimationLibrary
+import com.ultron.app.anim.HandSign
+import com.ultron.app.anim.MeshWarp
+import com.ultron.app.anim.Pose
+import com.ultron.app.anim.Rig
+import com.ultron.app.core.AnimCue
 import com.ultron.app.core.CharacterLayers
 import com.ultron.app.core.CharacterState
 import com.ultron.app.core.CharacterState.CONFIDENT
 import com.ultron.app.core.CharacterState.ERROR
 import com.ultron.app.core.CharacterState.EXPLAINING
-import com.ultron.app.core.CharacterState.GREETING
-import com.ultron.app.core.CharacterState.HAPPY
 import com.ultron.app.core.CharacterState.IDLE
 import com.ultron.app.core.CharacterState.LISTENING
 import com.ultron.app.core.CharacterState.SUCCESS
 import com.ultron.app.core.CharacterState.SUPPORTIVE
 import com.ultron.app.core.CharacterState.THINKING
 import com.ultron.app.core.CharacterState.WORKING
+import com.ultron.app.core.VectorStyle
 import com.ultron.app.ui.theme.UltronColors
-import kotlinx.coroutines.delay
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
-/*
- * Where things are in the owner's mockup image (fractions of width/height).
- * Other images still work; the ring may just not sit exactly around the head.
- */
+/** Where the figure stands in a full picture (fraction of width). */
 private const val FIGURE_X = 0.48f
-private const val HEAD_X = 0.50f
-private const val HEAD_Y = 0.204f
-private const val RING_R = 0.225f
+private const val BODY_COLS = 24
+private const val HEAD_GRID = 36
 
 private data class Streak(val x: Float, val y: Float, val len: Float, val width: Float, val alpha: Float)
 
-/** Whole-body motion for a state: real movement of the drawing, never distortion. */
-private class Motion(val dx: Float, val dy: Float, val rot: Float, val scale: Float)
-
-private fun motionFor(state: CharacterState, t: Float, unit: Float): Motion {
-    val breath = (sin(t * 2 * PI / 4.0).toFloat() + 1f) / 2f
-    return when (state) {
-        IDLE -> Motion(0f, 0f, 0f, 1f + 0.010f * breath)
-        LISTENING -> Motion(0f, 0f, 0f, 1.025f + 0.006f * breath)                  // leans in
-        THINKING -> Motion(0f, 0f, -3f + sin(t * 1.2f) * 0.8f, 1.0f)                 // head tilt
-        GREETING -> Motion(0f, 0f, sin(t * 5f) * 4f, 1.01f)                          // friendly sway
-        HAPPY -> Motion(0f, -abs(sin(t * 6f)) * unit * 0.012f, 0f, 1.01f)            // little bounce
-        EXPLAINING -> Motion(0f, sin(t * 3f) * unit * 0.004f, 0f, 1.005f + 0.004f * breath) // gentle nod
-        SUPPORTIVE -> Motion(0f, 0f, sin(t * 1.4f) * 1.5f, 1.0f + 0.008f * breath)   // slow, calm sway
-        CONFIDENT -> Motion(0f, 0f, 0f, 1.04f)                                       // stands tall
-        SUCCESS -> Motion(0f, -abs(sin(t * 7f)) * unit * 0.01f, 0f, 1.02f)
-        ERROR -> Motion(sin(t * 40f) * unit * 0.006f * max(0f, 1f - (t % 2.5f)), 0f, 0f, 1f) // short shake
-        WORKING -> Motion(0f, 0f, 0f, 1f + 0.006f * breath)
-    }
-}
+/** A Studio preview request. [seq] changes for every tap. clip = play that clip; random = any library clip; neither = idle. */
+data class AnimPreview(val seq: Int, val clip: AnimClip? = null, val random: Boolean = false)
 
 /**
- * Draws the selected character and its state effects.
- * - Built-in characters (drawn in code): real facial expressions, blinking and body motion.
- * - Image characters: body/camera motion + glow, ring and particle effects. Their face can't change,
- *   except blinking when an optional eyes-closed layer exists. No lip-sync, no talking mouth.
+ * Draws the selected character, animated by the shared engine ([AnimationController]).
+ * - Built-in characters: drawn in code, real expressions + body motion.
+ * - Your image: the ORIGINAL picture, bent by a mesh (blink, brows, mouth corners, head, shoulders, body).
+ * - Every character: symbols and gesture hand signs on top. No lip-sync, no talking mouth.
  */
 @Composable
-fun CharacterStage(layers: CharacterLayers, state: CharacterState, level: Float, modifier: Modifier = Modifier) {
+fun CharacterStage(
+    layers: CharacterLayers,
+    state: CharacterState,
+    level: Float,
+    modifier: Modifier = Modifier,
+    cue: AnimCue = AnimCue(),
+    speaking: Boolean = false,
+    intensity: Float = 1f,
+    speed: Float = 1f,
+    preview: AnimPreview? = null,
+    onClip: ((AnimClip) -> Unit)? = null,
+) {
+    val controller = remember { AnimationController(seed = System.nanoTime()) }
     var time by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { time = (it - start) / 1_000_000_000f }
-    }
-    var stateStart by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state) { stateStart = time }
-
-    var blink by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(Random.nextLong(2500, 6000))
-            blink = true
-            delay(140)
-            blink = false
+        var last = start
+        while (true) withFrameNanos {
+            // ~30 frames per second: smooth enough, kinder to the battery.
+            if (it - last >= 30_000_000L) {
+                last = it
+                time = (it - start) / 1_000_000_000f
+            }
         }
     }
+    controller.intensity = intensity
+    controller.speed = speed
+    controller.speaking = speaking && preview == null
+    controller.autoIdle = preview == null || (preview.clip == null && !preview.random)
+
+    LaunchedEffect(state, cue.seq, preview == null) {
+        if (preview == null) {
+            val cat = if (state == IDLE || state == LISTENING) null else cue.category
+            onClip?.invoke(controller.react(AnimContext(state, cat, cue.question), time))
+        }
+    }
+    LaunchedEffect(preview?.seq) {
+        val p = preview ?: return@LaunchedEffect
+        when {
+            p.clip != null -> controller.play(p.clip, time)
+            p.random -> controller.play(AnimationLibrary.all.random(), time)
+            else -> controller.react(AnimContext(IDLE), time)
+        }
+        onClip?.invoke(controller.clip)
+    }
+
     val streaks = remember {
         val r = Random(7)
         List(16) { Streak(r.nextFloat(), r.nextFloat(), 0.2f + r.nextFloat() * 0.5f, 2f + r.nextFloat() * 14f, 0.05f + r.nextFloat() * 0.12f) }
     }
 
+    // Image character resources (made once per image / face points).
+    val base = layers.base
+    val bmp = remember(base) { base?.asAndroidBitmap() }
+    val rig = layers.rig ?: Rig.guess(cutout = layers.baseIsCutout)
+    val warp = remember(bmp, rig, layers.baseIsCutout) {
+        bmp?.let { MeshWarp(it.width.toFloat(), it.height.toFloat(), rig, layers.baseIsCutout) }
+    }
+    val bodyRows = remember(bmp) { bmp?.let { (BODY_COLS * it.height / it.width.toFloat()).roundToInt().coerceIn(8, 60) } ?: 8 }
+    val patchBmp = remember(bmp, warp) {
+        if (bmp == null || warp == null) null else {
+            val p = warp.patch
+            Bitmap.createBitmap(bmp, p[0], p[1], p[2] - p[0], p[3] - p[1])
+        }
+    }
+    val bodyVerts = remember(bodyRows) { FloatArray((BODY_COLS + 1) * (bodyRows + 1) * 2) }
+    val headVerts = remember { FloatArray((HEAD_GRID + 1) * (HEAD_GRID + 1) * 2) }
+    val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG) }
+
     Canvas(modifier) {
         val t = time
-        val st = t - stateStart
+        controller.tick(t)
+        val loopClip = preview?.clip
+        if (loopClip != null && controller.clipEnded(t - 1.2f)) controller.play(loopClip, t) // loop previews
+        val pose = controller.pose(t)
         val unit = min(size.width, size.height)
         drawBackdrop(streaks)
-        val base = layers.base
-        val m = motionFor(state, st, unit)
 
-        if (layers.vector != null || base == null) {
-            // Built-in vector character.
+        if (bmp == null || warp == null || patchBmp == null) {
+            // ---------- built-in vector character ----------
             val c = Offset(size.width / 2, size.height * 0.40f)
             val r = size.width * 0.27f
             drawRing(state, c, r * 1.15f, t, level, onTop = false)
             drawCrown(Offset(c.x, c.y - r * 1.55f), r * 0.55f, if (state == CONFIDENT) 1f else 0.55f + 0.25f * sin(t))
-            translate(m.dx, m.dy) {
-                rotate(m.rot, c) {
-                    scale(m.scale, m.scale, c) {
-                        drawVectorCharacter(layers.vector ?: com.ultron.app.core.VectorStyle.CORE, c, r, expressionFor(state, blink, t))
-                    }
+            val dx = pose.headTurn * 0.08f * r
+            val dy = (pose.headNod * 0.12f - pose.bounce * 0.1f) * r
+            val sc = 1f + 0.012f * pose.breathe
+            translate(dx, dy) {
+                rotate(pose.headTilt + pose.lean, Offset(c.x, c.y + r)) {
+                    scale(sc, sc, c) { drawVectorCharacter(layers.vector ?: VectorStyle.CORE, c, r, faceFromPose(pose)) }
                 }
             }
-            drawStateParticles(state, c, r * 1.15f, st, unit)
+            val head = Offset(c.x + dx, c.y + dy)
+            drawOverlays(pose, t, head, r, Offset(head.x, head.y + 1.1f * r), Offset(head.x, head.y + 0.4f * r), 1.45f, emptyList())
             if (state == LISTENING) drawVoiceBars(Offset(size.width / 2, size.height * 0.78f), size.width * 0.5f, t, level)
             return@Canvas
         }
 
-        // Image character.
-        val iw = base.width.toFloat()
-        val ih = base.height.toFloat()
+        // ---------- your image, animated by mesh deformation ----------
+        val iw = bmp.width.toFloat()
+        val ih = bmp.height.toFloat()
         val s: Float
         val ox: Float
         val oy: Float
@@ -149,46 +182,67 @@ fun CharacterStage(layers: CharacterLayers, state: CharacterState, level: Float,
             ox = (size.width - iw * s) / 2
             oy = size.height - ih * s
         } else {
-            // 4% overscan so motion never reveals the image edge.
-            s = max(size.width / iw, size.height / ih) * 1.04f
+            s = max(size.width / iw, size.height / ih) * 1.04f // overscan: edges never show while moving
             ox = (size.width / 2 - FIGURE_X * iw * s).coerceIn(min(0f, size.width - iw * s), 0f)
             oy = (size.height - ih * s) / 2
         }
-        val head = Offset(ox + HEAD_X * iw * s, oy + HEAD_Y * ih * s)
-        val ringR = RING_R * iw * s
+        fun scr(p: Pair<Float, Float>) = Offset(ox + p.first * s, oy + p.second * s)
+        val head = scr(warp.headCenter(pose))
+        val headR = warp.r * s
+        val ringR = headR * 1.7f
         if (layers.baseIsCutout) {
             drawRing(state, head, ringR, t, level, onTop = false)
             drawCrown(Offset(head.x, head.y - ringR * 1.25f), ringR * 0.5f, if (state == CONFIDENT) 1f else 0.6f)
         }
-        val pivot = Offset(ox + FIGURE_X * iw * s, oy + 0.85f * ih * s) // feet/hips: sways look natural
-        translate(m.dx, m.dy) {
-            rotate(m.rot * 0.5f, pivot) {
-                scale(m.scale, m.scale, pivot) {
-                    val dst = IntOffset(ox.roundToInt(), oy.roundToInt())
-                    val dstSize = IntSize((iw * s).roundToInt(), (ih * s).roundToInt())
-                    drawImg(base, dst, dstSize)
-                    if (blink) layers.eyesClosed?.let { drawImg(it, dst, dstSize) }
-                }
-            }
+        warp.bodyMesh(pose, BODY_COLS, bodyRows, bodyVerts)
+        warp.headMesh(pose, HEAD_GRID, HEAD_GRID, headVerts)
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            nc.save()
+            nc.translate(ox, oy)
+            nc.scale(s, s)
+            nc.drawBitmapMesh(bmp, BODY_COLS, bodyRows, bodyVerts, 0, null, 0, paint)
+            nc.drawBitmapMesh(patchBmp, HEAD_GRID, HEAD_GRID, headVerts, 0, null, 0, paint)
+            nc.restore()
         }
-        if (!layers.baseIsCutout) {
-            drawRing(state, head, ringR, t, level, onTop = true)
-            if (state == CONFIDENT) {
-                val crown = Offset(ox + 0.53f * iw * s, oy + 0.085f * ih * s)
-                drawCircle(
-                    Brush.radialGradient(listOf(UltronColors.Red.copy(alpha = 0.6f), Color.Transparent), crown, ringR * 0.5f),
-                    ringR * 0.5f, crown, blendMode = BlendMode.Screen,
-                )
-            }
-        }
-        drawStateParticles(state, head, ringR, st, unit)
-        if (state == ERROR) drawRect(UltronColors.Red.copy(alpha = 0.18f * max(0f, 1f - st)))
+        if (!layers.baseIsCutout) drawRing(state, head, ringR, t, level, onTop = true)
+        val eyes = listOf(
+            Triple(scr(warp.eye(0, pose)), rig.eyeLSize, warp.eyeRadius * s),
+            Triple(scr(warp.eye(1, pose)), rig.eyeRSize, warp.eyeRadius * s),
+        )
+        val mouth = scr(warp.point(rig.mouthX * iw, rig.mouthY * ih, pose))
+        drawOverlays(pose, t, head, headR, scr(warp.neck(pose)), mouth, 2.0f, eyes)
+        if (state == ERROR) drawRect(UltronColors.Red.copy(alpha = 0.18f * max(0f, 1f - (t % 3f))))
         if (state == LISTENING) drawVoiceBars(Offset(size.width / 2, size.height * 0.78f), size.width * 0.5f, t, level)
     }
 }
 
-private fun DrawScope.drawImg(img: ImageBitmap, dst: IntOffset, dstSize: IntSize) =
-    drawImage(img, dstOffset = dst, dstSize = dstSize, filterQuality = FilterQuality.High)
+/** Blush, symbol and hand sign, placed around the (moving) head and neck. */
+private fun DrawScope.drawOverlays(
+    pose: Pose, t: Float, head: Offset, r: Float, neck: Offset, mouth: Offset, spread: Float,
+    eyes: List<Triple<Offset, Float, Float>>,
+) {
+    // Blush on the cheeks (image: under each eye; built-ins draw their own).
+    eyes.forEach { (e, sz, er) -> drawBlush(Offset(e.x, e.y + er * 1.2f), er * 0.9f * sz, pose.blush) }
+    // Symbol near the top of the head, on the side with more room.
+    val dir = if (head.x < size.width * 0.6f) 1f else -1f
+    val ep = Offset((head.x + dir * r * 0.95f).coerceIn(size.width * 0.1f, size.width * 0.9f), head.y - r * 0.95f)
+    val emoteSpot = if (pose.emote == com.ultron.app.anim.Emote.TEAR && eyes.isNotEmpty()) {
+        val e = eyes.maxBy { it.second }
+        Offset(e.first.x, e.first.y + e.third * 1.5f)
+    } else ep
+    drawEmote(pose.emote, emoteSpot, r * 0.7f, pose.emoteAlpha, t)
+    // Gesture hand sign.
+    if (pose.hand != HandSign.NONE && pose.handAlpha > 0.02f) {
+        val anchor = when {
+            pose.hand == HandSign.CHEST -> Offset(neck.x, neck.y + r * 1.2f)
+            pose.hand == HandSign.CHIN -> Offset(mouth.x + pose.handSide * r * 0.15f, mouth.y + r * 0.5f)
+            else -> Offset(neck.x + pose.handSide * r * spread, neck.y + r * 0.9f - pose.handLift * r * 1.3f)
+        }
+        val a = Offset(anchor.x.coerceIn(size.width * 0.12f, size.width * 0.88f), anchor.y.coerceIn(size.height * 0.1f, size.height * 0.85f))
+        drawHand(pose.hand, a, r * 0.75f * pose.handScale, pose.handAngle, pose.handSide < 0, pose.handAlpha, t)
+    }
+}
 
 /** Black background with a deep-red glow and diagonal brush streaks. */
 private fun DrawScope.drawBackdrop(streaks: List<Streak>) {
@@ -242,64 +296,6 @@ private fun DrawScope.drawRing(state: CharacterState, c: Offset, r: Float, t: Fl
         )
         else -> Unit
     }
-}
-
-/** Sparkles, hearts, thought dots, check mark or "!" depending on the state. */
-private fun DrawScope.drawStateParticles(state: CharacterState, c: Offset, r: Float, st: Float, unit: Float) {
-    when (state) {
-        THINKING -> repeat(3) { k ->
-            val a = ((sin(st * 4f - k * 0.8f) + 1f) / 2f)
-            drawCircle(Color.White.copy(alpha = 0.3f + 0.6f * a), unit * 0.012f, Offset(c.x + r * (0.9f + k * 0.18f), c.y - r * (0.9f + k * 0.2f)))
-        }
-        GREETING, HAPPY, SUCCESS -> {
-            val n = if (state == SUCCESS) 10 else 7
-            repeat(n) { k ->
-                val ang = k * (2 * PI / n) + st * 0.6f
-                val rr = r * (1.25f + 0.12f * sin(st * 3f + k))
-                val p = Offset(c.x + cos(ang).toFloat() * rr, c.y + sin(ang).toFloat() * rr)
-                val tw = (sin(st * 6f + k * 1.7f) + 1f) / 2f
-                drawSparkle(p, unit * (0.012f + 0.01f * tw), if (state == SUCCESS) Color(0xFFFFD54F) else Color.White, 0.4f + 0.6f * tw)
-            }
-            if (state == SUCCESS && st < 2.5f) drawCheck(Offset(c.x + r * 1.1f, c.y - r * 1.1f), unit * 0.05f)
-        }
-        SUPPORTIVE -> repeat(4) { k ->
-            val p = ((st * 0.25f) + k * 0.25f) % 1f
-            val pos = Offset(c.x + (k - 1.5f) * r * 0.6f + sin(st + k) * r * 0.1f, c.y + r * 0.6f - p * r * 2.2f)
-            drawHeart(pos, unit * 0.022f, Color(0xFFFF5C8A).copy(alpha = (1f - p) * 0.8f))
-        }
-        ERROR -> if (st < 2.5f) drawBang(Offset(c.x + r * 1.1f, c.y - r * 1.0f), unit * 0.05f)
-        else -> Unit
-    }
-}
-
-private fun DrawScope.drawSparkle(p: Offset, s: Float, color: Color, alpha: Float) {
-    val path = Path().apply {
-        moveTo(p.x, p.y - s); lineTo(p.x + s * 0.25f, p.y - s * 0.25f); lineTo(p.x + s, p.y); lineTo(p.x + s * 0.25f, p.y + s * 0.25f)
-        lineTo(p.x, p.y + s); lineTo(p.x - s * 0.25f, p.y + s * 0.25f); lineTo(p.x - s, p.y); lineTo(p.x - s * 0.25f, p.y - s * 0.25f); close()
-    }
-    drawPath(path, color.copy(alpha = alpha))
-}
-
-private fun DrawScope.drawHeart(p: Offset, s: Float, color: Color) {
-    val path = Path().apply {
-        moveTo(p.x, p.y + s * 0.9f)
-        cubicTo(p.x - s * 1.4f, p.y - s * 0.1f, p.x - s * 0.6f, p.y - s * 1.1f, p.x, p.y - s * 0.35f)
-        cubicTo(p.x + s * 0.6f, p.y - s * 1.1f, p.x + s * 1.4f, p.y - s * 0.1f, p.x, p.y + s * 0.9f)
-        close()
-    }
-    drawPath(path, color)
-}
-
-private fun DrawScope.drawCheck(p: Offset, s: Float) {
-    drawCircle(Color(0xFF2E7D32).copy(alpha = 0.9f), s, p)
-    val path = Path().apply { moveTo(p.x - s * 0.45f, p.y); lineTo(p.x - s * 0.1f, p.y + s * 0.35f); lineTo(p.x + s * 0.5f, p.y - s * 0.35f) }
-    drawPath(path, Color.White, style = Stroke(s * 0.18f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-private fun DrawScope.drawBang(p: Offset, s: Float) {
-    drawCircle(UltronColors.Red, s, p)
-    drawLine(Color.White, Offset(p.x, p.y - s * 0.55f), Offset(p.x, p.y + s * 0.15f), s * 0.2f, StrokeCap.Round)
-    drawCircle(Color.White, s * 0.11f, Offset(p.x, p.y + s * 0.45f))
 }
 
 fun DrawScope.drawCrown(center: Offset, w: Float, alpha: Float) {

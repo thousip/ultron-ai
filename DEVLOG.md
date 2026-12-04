@@ -58,3 +58,12 @@
 - 11 character states. No lip-sync or talking mouth.
 - Unit tests for the brain run on every CI build. Builds #7 and #8 green, signed with the ULTRON key, no images bundled.
 - **Not done:** on-phone testing (needs you), Telugu phrase check by a native speaker.
+
+## 2026-12-04: Character animation engine (v0.3 test build)
+
+- Cause of the "static photo" problem: image characters were drawn as one rigid picture with no face points.
+- New engine (`anim/`): 20 expressions × 20 gestures × 3 energies = 1,137 verified-distinct animations, driven by mood + reply category.
+- Your ORIGINAL image is animated by mesh deformation (blink, brows, mouth corners, head, shoulders, body). Hand gestures are shown as animated signs (honest approximation). No lip-sync.
+- Studio: live preview, expression/gesture/energy pickers, random reaction, intensity and speed, preview-before-select, face-point editor.
+- Checked locally on rendered frames of the private image (frames kept private, not in the repo).
+- 36 engine unit tests pass locally. **Not done:** phone test, M3 phone actions (on hold by request).

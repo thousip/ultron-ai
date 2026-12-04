@@ -22,4 +22,11 @@ class Prefs(context: Context) {
     var micExplained: Boolean
         get() = p.getBoolean("mic_explained", false)
         set(v) = p.edit().putBoolean("mic_explained", v).apply()
+    /** Character animation strength and speed (Studio). 0.5 … 1.5. */
+    var animIntensity: Float
+        get() = p.getFloat("anim_intensity", 1f)
+        set(v) = p.edit().putFloat("anim_intensity", v).apply()
+    var animSpeed: Float
+        get() = p.getFloat("anim_speed", 1f)
+        set(v) = p.edit().putFloat("anim_speed", v).apply()
 }
