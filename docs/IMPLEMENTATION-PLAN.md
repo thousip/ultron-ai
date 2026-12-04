@@ -24,25 +24,33 @@ Your reference image is kept privately at `~/ultron-private/` and is **never com
 | **Speaking** | Ring pulses at speech rhythm, and a light "jaw" pulse on the character. **Not real lip-sync** until mouth layers exist. |
 | **Working** | Progress sweep around the ring + action label |
 
-**Blinking needs an eye-closed layer.** With a single image, ULTRON can't blink. The code supports optional `eyes_closed` and `mouth_open` layers, so real blinking and mouth movement switch on automatically once those images are added.
+**Update (v0.3):** blinking and expressions now come from mesh deformation of your single image (face points in Character Studio), so no eye layer is needed. No lip-sync, as agreed.
 
-## Code structure
+## Code structure (as built, v0.11)
 
 ```
 app/src/main/java/com/ultron/app/
-  MainActivity.kt
-  ui/theme/          colours, theme
-  ui/home/           HomeScreen, CharacterStage, Panels, StateEffects
-  ui/settings/       character picker, privacy, permissions
-  character/         CharacterRepository (private storage, layers)
-  core/              UltronState, UltronViewModel
-  voice/     (M2)    SpeechInput, SpeechOutput
-  brain/     (M3/M4) Router, Intents, GeminiClient (optional)
-  actions/   (M3)    ActionExecutor, ActionResult, SafetyGate, Blocklist
-  wakeword/  (M5)    WakeWordService (Vosk)
-  memory/    (M6)    Room database
-  panels/    (M7)    notification listener, usage stats
+  MainActivity.kt          single activity (singleTask); Home alias for launcher mode
+  core/                    UltronState, UltronViewModel, Prefs, CharacterState, AppEvents
+  ui/home/                 HomeScreen, CharacterStage, Panels, Overlays, VectorCharacters, AppDrawer
+  ui/settings/             SettingsScreen, MemoryScreen      ui/studio/  CharacterStudio
+  ui/conversation/         chat screen                       ui/theme/   colours
+  anim/                    animation engine (pure Kotlin, unit-tested): Pose, Expressions, Gestures, Library, Controller, MeshWarp, Rig
+  character/               CharacterRepository, ToonFilter
+  conversation/            ConversationStore (JSON)
+  voice/                   SpeechInput, SpeechOutput, VoiceCheck              (M2)
+  brain/                   CompanionBrain (offline replies)                   (M2)
+  actions/                 CommandRouter, SafetyGate, ActionExecutor, Confirm, AppMatcher, ContactRules   (M3, M6, M8, M9)
+  cloud/                   GeminiRequest, GeminiClient, SecretStore            (M4)
+  wake/                    WakeWord, WakeModel, WakeService, WakeBus           (M5)
+  memory/                  MemoryRules, MemoryStore (JSON)                     (M6)
+  panels/                  NotifListener, PanelSource, PanelRules, TaskStore   (M7)
+  screen/                  ScreenReaderService, ScreenRules                    (M9)
+  launcher/                LauncherMode, DrawerRules, CrashLog                 (M10)
 ```
+
+Pure-Kotlin rule files (`*Rules`, `CommandRouter`, `SafetyGate`, `anim/`) hold the decisions and are unit-tested;
+the Android files only call Android APIs.
 
 ## Key technical choices
 
@@ -53,10 +61,10 @@ app/src/main/java/com/ultron/app/
 | Character cut-out (optional) | **Needs your approval:** ML Kit Subject Segmentation (free, on-device, Google Play services) | The image has no transparent background |
 | Speech input | Android `SpeechRecognizer` (`en-IN`, `te-IN`) | Free; Telugu support is tested at M2 |
 | Speech output | Android `TextToSpeech` | Free; the Telugu voice is checked at M2 |
-| Wake word | Vosk (Apache-2.0), on the phone | D2 |
-| Cloud AI | Gemini REST API, user key, off by default | D4, D7, D8. Terms and limits are re-checked before M4. |
-| Memory | Room (SQLite) | Local, inspectable, deletable |
-| Settings | DataStore | Local |
+| Wake word | Vosk (Apache-2.0) `vosk-android 0.3.75` + `vosk-model-small-en-in-0.4` (downloaded in the app after consent, SHA-256 checked) | D2. APK ships arm64-v8a only to stay small |
+| Cloud AI | Gemini REST API (`generateContent`, plain HttpURLConnection), user key encrypted with Android Keystore, off by default, model name editable (default `gemini-flash-latest`) | D4, D7, D8. Asked only when the offline brain and memory have no answer |
+| Memory | **Built as:** a small JSON file in private storage (planned: Room) | Local, inspectable, deletable; a few hundred notes need no database, and no extra dependency |
+| Settings | **Built as:** SharedPreferences (planned: DataStore) | Local; already used since M1, simple and synchronous |
 | Builds | GitHub Actions + fixed signing key | D1 |
 
 ## Safety rules in code
@@ -67,6 +75,23 @@ app/src/main/java/com/ultron/app/
   - **Confirm** (call, SMS, delete): you must confirm
   - **Blocked** (payments, banking, OTPs, passwords): never runs
 - Payment and banking packages and OTP-like text are blocked or redacted. They're never sent to the cloud.
+
+## How each feature stays safe (as built)
+
+| Feature | Safe level | What protects you |
+|---|---|---|
+| Open app, torch, volume, settings, status, search, clipboard, share, timer, calendar | Safe | Real Android APIs; result read back where Android allows (torch callback, volume, clipboard, next alarm); otherwise ULTRON says it couldn't check |
+| Alarm | Confirm | Dialog first; then checked against Android's next alarm |
+| Call / SMS / WhatsApp | Confirm | Opens dialer / SMS / WhatsApp pre-filled; **you** press Call/Send. No CALL_PHONE / SEND_SMS permission (a unit test enforces this) |
+| Forget / delete memories | Confirm | Dialog first; deletion verified by reading the file back |
+| Payments, banking, OTPs, passwords | Blocked | Never opened, remembered, forwarded, read aloud or sent to the cloud |
+| Cloud AI | Off by default | Consent dialog, "☁ Cloud AI" chip, only current text, private-looking text never sent |
+| Wake word | Off by default | On-phone only, notification + "👂 Sonu" chip, pauses with screen off / low battery |
+| Notifications, recent apps | Your Android grant | In memory only; OTP/banking hidden |
+| Screen reading | Your Accessibility grant | Only when you press the shortcut; passwords/banking skipped; "👁 Screen" chip; never to cloud |
+| Launcher mode | Off by default | You choose Home app in Android; easy way back |
+
+ULTRON never runs shell commands, and nothing an AI writes is ever executed: Gemini replies are only shown and spoken.
 
 ## What needs your approval
 

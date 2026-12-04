@@ -11,6 +11,8 @@ object WakeBus {
     val wakes: SharedFlow<Unit> = _wakes
     private val _resume = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val resume: SharedFlow<Unit> = _resume
+    private val _pause = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val pause: SharedFlow<Unit> = _pause
 
     /** What the service is doing, shown in Settings and the notification. */
     val status = MutableStateFlow("Off")
@@ -20,4 +22,6 @@ object WakeBus {
     fun wake() { _wakes.tryEmit(Unit) }
     /** The screen finished listening; the service may use the microphone again. */
     fun requestResume() { _resume.tryEmit(Unit) }
+    /** The screen is about to use the microphone (mic button): the service lets go of it first. */
+    fun requestPause() { _pause.tryEmit(Unit) }
 }

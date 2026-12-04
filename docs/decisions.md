@@ -38,8 +38,8 @@
 |---|---|---|
 | "Running apps" panel | Android doesn't let apps list other apps' running processes | Show **recently used apps** through Usage access (you grant it) |
 | Telugu | Speech recognition and voice output for Telugu (`te-IN`) on ColorOS are unconfirmed | Check at M2. If missing, show Telugu text replies and explain. |
-| Wake word "Sonu" | May not be in Vosk's vocabulary; a short word means more false triggers | Test at M5; fallback order in [roadmap.md](roadmap.md) |
-| Screen-off wake word | ColorOS may stop background services; since Android 15 the microphone service can't start at boot | Battery and auto-launch settings; launcher mode (M11) starts it from Home; test at M6 |
+| Wake word "Sonu" | May not be in Vosk's vocabulary; a short word means more false triggers | **Confirmed at M5:** not in `vosk-model-small-en-in-0.4`. Fallback step 1 built (match the sound "so new"/"sonny" as a whole utterance; you still say "Sonu"). Steps 2–3 only if your phone test shows it's unreliable. The wake word is unchanged |
+| Screen-off wake word | ColorOS may stop background services; since Android 15 the microphone service can't start at boot | Battery and auto-launch settings; launcher mode (M10) starts it from Home; test at M5/M10 |
 | Gemini free tier | Google may use free-tier request text to improve its products | Off by default, warning shown, only request text sent (D7) |
 | Public repo + art | Copyright and privacy | D6 |
 | Lost signing key | You'd have to uninstall, losing app data | Backup instructions in [M0-plan.md](M0-plan.md) |

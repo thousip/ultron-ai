@@ -175,7 +175,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                 if (s.speaking) speechOut.stop()
                 moodJob?.cancel()
                 _ui.update { it.copy(listening = true, partial = "", state = CharacterState.LISTENING) }
-                speechIn.start(s.lang.tag, s.onlineSpeech)
+                if (s.wakeRunning) {
+                    // Free the microphone from the wake-word listener first (it resumes when listening ends).
+                    WakeBus.requestPause()
+                    viewModelScope.launch { delay(250); if (_ui.value.listening) speechIn.start(s.lang.tag, s.onlineSpeech) }
+                } else {
+                    speechIn.start(s.lang.tag, s.onlineSpeech)
+                }
             }
         }
     }

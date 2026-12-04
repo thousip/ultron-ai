@@ -67,3 +67,23 @@
 - Studio: live preview, expression/gesture/energy pickers, random reaction, intensity and speed, preview-before-select, face-point editor.
 - Checked locally on rendered frames of the private image (frames kept private, not in the repo).
 - 36 engine unit tests pass locally. **Not done:** phone test, M3 phone actions (on hold by request).
+
+## 2026-12-04: M3–M10 built (autonomous session)
+
+Each milestone: code → local unit tests → commit → push to main → GitHub Actions build → APK signature checked (cert `9a3fe9c9…`).
+
+| Milestone | Commit | Build | What |
+|---|---|---|---|
+| M3 offline actions | d0aa884 | #11 ✅ | EN/TE command router, SafetyGate, real Android actions with verified/unverified results |
+| M4 optional Gemini | 285d812 | #12 ✅ | Off by default, consent, "☁ Cloud AI" chip, only current text, Keystore-encrypted key |
+| M5 "Sonu" wake word | c8fe0f9 | #13 ✅ | Vosk foreground service, model download with SHA-256, screen-off/low-battery pause. "sonu" isn't in the model's vocabulary → matched as "so new"/"sonny" (roadmap step 1) |
+| M6 memory | ec7d3d1 | #14 ✅ | Remember / recall / forget (confirmed) / clear, Memory screen; JSON file instead of Room. APK now arm64 only (24 MB) |
+| M7 real panels | c58d570 | #15 ✅ | Notification listener (OTP/banking hidden), usage-stats recent apps, tasks with live timers, status |
+| M8 calls & messages | 192382c | #16 ✅ | Contact choices, WhatsApp pre-fill, Telugu phrases; manifest test forbids call/SMS-sending permissions |
+| M9 screen awareness | 7b5ee2b | #17 ✅ | Accessibility service reads only on the shortcut press; passwords/banking skipped; never to cloud |
+| M10 launcher + release | 2c316d7 | #18 ✅ | Disabled-by-default Home alias, app drawer, Home/Back handling, battery-optimization help, local crash log, RELEASE.md |
+
+- Local tests: 76 pass (anim, router, safety, memory, panels, wake word, Gemini request, calls, screen, drawer). CI also runs them on every build.
+- Fixed during the session: memory "I'm" capitalisation; "forget what you read" was routed to memory instead of the screen; the wake listener now frees the mic when 🎙 is tapped.
+- **Not done:** any phone testing of M3–M10 (needs you); native-speaker check of Telugu phrases; Sonu detection/false-wake/battery measurements.
+

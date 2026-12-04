@@ -2,7 +2,7 @@
 
 A personal AI companion and Android launcher, built with Kotlin and Jetpack Compose.
 
-**Status:** Research phase. No app code yet. The architecture is waiting for your approval (see `docs/decisions.md`).
+**Status:** v0.11 test release. All milestones M0–M10 are built and unit-tested; M1 and M2 are phone-approved, M3–M10 wait for phone tests. Start with `docs/RELEASE.md`.
 
 ## Vision (short)
 
@@ -27,6 +27,10 @@ A personal AI companion and Android launcher, built with Kotlin and Jetpack Comp
 | `docs/decisions.md` | Choices already agreed + D1–D4 (proposed, with pros and cons) |
 | `docs/M0-plan.md` | Plan for milestone M0: minimal app + free GitHub Actions build |
 | `docs/PROJECT-SUMMARY.md` | One-page overview of everything |
+| `docs/RELEASE.md` | How to install, permissions, privacy, recovery, known limitations |
+| `docs/IMPLEMENTATION-PLAN.md` | Code structure as built, safety levels per feature |
+| `docs/animation.md` | Character animation engine |
+| `docs/M1-test.md` … `docs/M10-test.md` | Phone test checklist for each milestone |
 | `DEVLOG.md` | Dated log of what was done |
 
 ## Ground rules

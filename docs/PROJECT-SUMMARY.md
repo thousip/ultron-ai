@@ -28,9 +28,12 @@ ULTRON is a friendly personal AI companion and optional Android launcher, built 
 | Research, architecture, roadmap, permissions docs | ✅ Done |
 | Decisions D1–D10 | ✅ Agreed ([decisions.md](decisions.md)) |
 | GitHub repo | ✅ **Public**: `thousip/ultron-ai` |
-| **M0** build pipeline + Hello ULTRON | 🔨 In progress |
-| M1–M10 | ⏳ Not started |
-| On-phone testing | ⏳ None yet |
+| M0 build pipeline, signing, updates | ✅ Used for every build since; key-backup confirmation from you still open |
+| M1 character home, M2 voice | ✅ Approved by you |
+| Animation engine (v0.3) | 🔨 Built, build #10 ✅ · phone test pending |
+| M3 offline actions · M4 Gemini · M5 "Sonu" · M6 memory · M7 panels · M8 calls/SMS · M9 screen · M10 launcher | 🔨 All built (builds #11–#18+ ✅, 76 local unit tests pass, CI unit tests pass, APK signed with the ULTRON key) · **phone tests pending** |
+
+See [RELEASE.md](RELEASE.md) for install steps, permissions, privacy and known limitations.
 
 ## 3. Environment ([research-findings](research-findings.md))
 
@@ -108,4 +111,5 @@ wakeword: Vosk foreground service ("Sonu"), on the phone only
 
 ## 10. Next step
 
-**M0.** Create the minimal app and the free build workflow, set up the signing key, then you install the APK. See [M0-plan.md](M0-plan.md).
+**Your phone tests.** Install the latest APK (see [RELEASE.md](RELEASE.md)) and go through `docs/M3-test.md` → `docs/M10-test.md`.
+Report what fails; each milestone is marked ✅ only after you confirm it.

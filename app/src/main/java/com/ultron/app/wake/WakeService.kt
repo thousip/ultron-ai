@@ -69,6 +69,12 @@ class WakeService : Service() {
                 addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_BATTERY_CHANGED)
             }, ContextCompat.RECEIVER_NOT_EXPORTED)
             scope.launch { WakeBus.resume.collect { main.removeCallbacks(resumeTimeout); waitingForApp = false; update() } }
+            scope.launch {
+                WakeBus.pause.collect {
+                    waitingForApp = true; stopMic(); setStatus("ULTRON is listening to you…")
+                    main.removeCallbacks(resumeTimeout); main.postDelayed(resumeTimeout, 20_000)
+                }
+            }
             setStatus("Loading wake model…")
             worker.execute {
                 try {
