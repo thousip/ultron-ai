@@ -1,31 +1,28 @@
 # Roadmap
 
-Each milestone is small. **A milestone is only "done" after the GitHub build is green ✅ *and* you've tested it on your phone.** Generated code alone doesn't count.
+**A milestone is only "done" after the GitHub build is green ✅ *and* you've tested it on your phone.** Generated code alone never counts.
 
 | # | Milestone | Done when (tested on the phone) | Status |
 |---|---|---|---|
-| M0 | Build pipeline + "Hello ULTRON" APK + fixed signing key | The APK installs and opens; a second build installs **as an update** | 🔨 Build ✅ verified · waiting for your phone test |
-| M1 | Character home screen: idle breathing and blinking, plus distinct listening / thinking / speaking looks | Smooth on your phone with your own image | ⏳ |
-| M2 | Push-to-talk voice: speech to text → spoken reply → mouth movement | English works; Telugu checked and the result written down | ⏳ |
-| M3 | Offline command router + safe actions: open app, settings, alarm, timer, torch, volume, web search, device status | Each action reports a true, verified result | ⏳ |
-| M4 | Optional Gemini (off by default) with clear privacy controls | Chat works when switched on; everything still works with it off | ⏳ |
-| M5 | On-device "Sonu" wake-word test (Vosk), app open | We know if "Sonu" is detected and how often it triggers by mistake | ⏳ |
-| M6 | Background wake word + screen-off + battery test | Works with the screen off for 30+ minutes; battery use measured | ⏳ |
-| M7 | Local memory, with view and delete | Memory survives a restart; delete really deletes | ⏳ |
-| M8 | Four panels with real device info | Real notifications, recent apps (Usage access), tasks, progress | ⏳ |
-| M9 | Calls and messages with confirmation + notification reading and actions | Nothing is sent without your "yes"; OTPs and banking are blocked | ⏳ |
-| M10 | Screen awareness (accessibility), consent-based | Reads the current screen only when you ask | ⏳ |
-| M11 | Optional HOME launcher mode + final integration | ULTRON can be the default Home app; full test checklist passed | ⏳ |
+| M0 | Build pipeline, installation, signing, update mechanism, key backup | Build 3 installs; build 4 installs **as an update**; key backed up privately | 🔨 Builds ✅ verified · waiting for your phone test |
+| M1 | Character home screen: red/black design, four panels, idle animation, state visuals, in-app character picker | Your image shows in the centre; breathing and glow are smooth; panels open and close | ⏳ |
+| M2 | Push-to-talk, speech recognition, text-to-speech, conversation screen, interrupting speech, English + Telugu tests | You talk and ULTRON replies aloud; Telugu support measured and written down | ⏳ |
+| M3 | Offline command router + safe actions (apps, torch, volume, alarm, timer, settings, device status, search, calendar, clipboard, share) | Each action reports a true, verified result | ⏳ |
+| M4 | Optional Gemini (off by default) + privacy controls | Works when switched on; offline mode still useful | ⏳ |
+| M5 | Local "Sonu" wake word + background, screen-off and battery testing | Detection rate, false triggers and battery use measured on your phone | ⏳ |
+| M6 | Local memory + view / delete / clear / remember controls | Memory survives a restart; delete really deletes | ⏳ |
+| M7 | Real panels: notifications, recent apps, tasks, progress | Real data shown after you grant access | ⏳ |
+| M8 | Confirmed call and message assistance | Nothing is sent or called without your final tap | ⏳ |
+| M9 | Consent-based screen awareness (accessibility) | Reads the screen only when enabled and asked; indicator visible | ⏳ |
+| M10 | Launcher mode, background reliability, final integration, release testing | The full test checklist passes on your phone | ⏳ |
 
 ## If "Sonu" isn't reliable (M5)
 
 The wake word **stays "Sonu"**. We try in this order:
 1. Similar-sounding spellings in Vosk's word list (you still say "Sonu")
 2. Another Vosk model
-3. A custom on-device "Sonu" model (openWakeWord, trained free on Google Colab)
+3. A custom on-device "Sonu" model (openWakeWord)
 
-The wake word is **never changed silently**. Any change needs your explicit approval.
+The wake word is **never changed silently**. Push-to-talk (M2) always works.
 
-Push-to-talk (M2) always works as the fallback.
-
-See [decisions.md](decisions.md) and [M0-plan.md](M0-plan.md).
+See [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) for how each milestone is built.

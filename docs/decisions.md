@@ -29,7 +29,7 @@
 | **D6** | **Your character art is NOT stored in the public repo.** You pick the image(s) in the app (Android Photo Picker, no storage permission needed). They're copied into ULTRON's private storage. The repo has only a neutral placeholder. | The art may be copyrighted or personal, and the repo is public. |
 | **D7** | **What cloud AI may receive:** only the **text of the request you just made**, after you switched cloud AI on. **Never** sent: microphone audio, wake-word audio, conversation history, memory, notifications, contacts, screen contents, OTPs or passwords. Future exceptions need a separate per-feature switch and your approval. | Your D4 privacy rule |
 | **D8** | **The Gemini API key is typed into ULTRON's settings** and stored encrypted on the phone. It's never in the repo, never in an APK, never in logs. | No secrets in a public repo |
-| **D9** | **Milestones follow your 12-step order** (M0–M11 in [roadmap.md](roadmap.md)). | Your plan |
+| **D9** | **Milestones follow your master plan (M0–M10)** in [roadmap.md](roadmap.md); build details are in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). | Your plan |
 | **D10** | **Build artifacts:** the APK from a public repo can be downloaded by any logged-in GitHub user. It contains no secrets or personal data, so this is acceptable. | Public repo |
 
 ## Contradictions and risks found during review

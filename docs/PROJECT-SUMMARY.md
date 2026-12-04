@@ -29,7 +29,7 @@ ULTRON is a friendly personal AI companion and optional Android launcher, built 
 | Decisions D1–D10 | ✅ Agreed ([decisions.md](decisions.md)) |
 | GitHub repo | ✅ **Public**: `thousip/ultron-ai` |
 | **M0** build pipeline + Hello ULTRON | 🔨 In progress |
-| M1–M11 | ⏳ Not started |
+| M1–M10 | ⏳ Not started |
 | On-phone testing | ⏳ None yet |
 
 ## 3. Environment ([research-findings](research-findings.md))
@@ -85,15 +85,15 @@ wakeword: Vosk foreground service ("Sonu"), on the phone only
 - **Running apps:** can't be listed; ULTRON shows **recently used** apps instead.
 - **ColorOS:** you must manually allow background activity and auto-launch.
 
-## 8. Roadmap ([roadmap](roadmap.md))
+## 8. Roadmap ([roadmap](roadmap.md) · [implementation plan](IMPLEMENTATION-PLAN.md))
 
 | M0 | M1 | M2 | M3 | M4 | M5 |
 |---|---|---|---|---|---|
-| Build + Hello | Character | Voice | Safe actions | Optional Gemini | "Sonu" test |
+| Build, signing, updates | Character home + panels | Voice EN/TE | Offline actions | Optional Gemini | "Sonu" + background |
 
-| M6 | M7 | M8 | M9 | M10 | M11 |
-|---|---|---|---|---|---|
-| Background wake word | Memory | 4 panels | Calls, messages, notifications | Screen awareness | Launcher |
+| M6 | M7 | M8 | M9 | M10 |
+|---|---|---|---|---|
+| Memory | Real panels | Calls / SMS | Screen awareness | Launcher + release |
 
 ## 9. Top risks
 
