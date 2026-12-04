@@ -48,3 +48,13 @@
   - The APK is signed with the ULTRON key.
   - Your character image is **not** in the repo or the APK.
 - **Not verified:** how it looks and runs on the phone. Waiting for your test (`docs/M1-test.md`).
+
+## 2026-12-04: M2 voice + Character Studio
+
+- Push-to-talk with Android SpeechRecognizer: on-device by default, Google online only after an opt-in dialog (top chip changes to "Online speech").
+- Offline text-to-speech (offline voices only), mute / replay / stop, tap 🎙 to interrupt.
+- Offline English + Telugu companion replies with moods; history saved only in app storage, clear with confirmation; typed chat fallback.
+- Character Studio: 3 built-in drawn characters (real expressions + blinking), your private character, local toon filter from a photo, delete, restore default.
+- 11 character states. No lip-sync or talking mouth.
+- Unit tests for the brain run on every CI build. Builds #7 and #8 green, signed with the ULTRON key, no images bundled.
+- **Not done:** on-phone testing (needs you), Telugu phrase check by a native speaker.
