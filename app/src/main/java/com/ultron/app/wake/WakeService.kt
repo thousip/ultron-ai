@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import com.ultron.app.diag.DiagLog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -41,7 +42,10 @@ class WakeService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private var model: Model? = null
     private var speech: SpeechService? = null
+    private var recognizer: Recognizer? = null      // native object: must be closed (audit B2)
+    private var lastStatus: String? = null
     private var screenOnly = true
+    private var sensitivity = WakeWord.Sensitivity.NORMAL
     private var waitingForApp = false
     private val resumeTimeout = Runnable { waitingForApp = false; update() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -55,6 +59,8 @@ class WakeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         screenOnly = intent?.getBooleanExtra(EXTRA_SCREEN_ONLY, true) ?: true
+        val sens = WakeWord.Sensitivity.entries.firstOrNull { it.name == intent?.getStringExtra(EXTRA_SENSITIVITY) } ?: WakeWord.Sensitivity.NORMAL
+        if (sens != sensitivity) { sensitivity = sens; stopMic() }
         try {
             ServiceCompat.startForeground(this, NOTE_ID, note("Starting…"),
                 if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -79,9 +85,10 @@ class WakeService : Service() {
             worker.execute {
                 try {
                     val m = Model(WakeModel(this).dir.absolutePath)
-                    main.post { model = m; update() }
-                } catch (e: Exception) {
-                    main.post { setStatus("Couldn't load the wake model. Delete and download it again in Settings."); stopSelf() }
+                    main.post { model = m; DiagLog.add(DiagLog.Cat.WAKE, "Model loaded"); update() }
+                } catch (e: Throwable) {
+                    DiagLog.add(DiagLog.Cat.WAKE, "Model failed to load: ${e.javaClass.simpleName}")
+                    main.post { setStatus("Couldn't load the wake model. Use Settings → Wake word → Re-download model."); stopSelf() }
                 }
             }
         } else update()
@@ -104,23 +111,34 @@ class WakeService : Service() {
                 stopMic(); setStatus(if (pct in 0..14 && !charging) "Paused: battery below 15 %" else "Paused while the screen is off")
             }
             speech == null -> try {
-                val rec = Recognizer(m, 16000f, WakeWord.GRAMMAR)
+                val rec = Recognizer(m, 16000f, WakeWord.grammar(sensitivity))
+                recognizer = rec
                 speech = SpeechService(rec, 16000f).also { it.startListening(listener) }
+                WakeBus.micFree.value = false
                 setStatus("Listening for \"Sonu\" (on this phone only)")
             } catch (e: Exception) {
-                setStatus("Microphone unavailable (another app may be using it)")
+                stopMic()
+                DiagLog.add(DiagLog.Cat.WAKE, "Mic start failed: ${e.javaClass.simpleName}")
+                setStatus("Microphone unavailable (another app may be using it). Retrying in 5 s")
+                main.postDelayed({ update() }, 5000)
             }
         }
     }
 
     private fun stopMic() {
-        speech?.let { it.stop(); it.shutdown() }
+        speech?.let { try { it.stop(); it.shutdown() } catch (_: Exception) {} }
         speech = null
+        recognizer?.let { try { it.close() } catch (_: Exception) {} }   // frees native memory (audit B2)
+        recognizer = null
+        WakeBus.micFree.value = true
     }
 
     private val listener = object : RecognitionListener {
         override fun onResult(hypothesis: String?) {
-            if (!WakeWord.isWake(hypothesis)) return
+            val heard = WakeWord.text(hypothesis)
+            val wake = WakeWord.matches(heard, sensitivity)
+            if (heard.isNotEmpty()) DiagLog.add(DiagLog.Cat.WAKE, "Heard \"$heard\"" + if (wake) " → WAKE" else " → ignored")
+            if (!wake) return
             // Free the mic for ULTRON's normal listening, then wake the app.
             stopMic()
             waitingForApp = true
@@ -138,11 +156,18 @@ class WakeService : Service() {
         }
         override fun onPartialResult(hypothesis: String?) {}
         override fun onFinalResult(hypothesis: String?) {}
-        override fun onError(exception: Exception?) { stopMic(); setStatus("Microphone error. Retrying…"); main.postDelayed({ update() }, 5000) }
+        override fun onError(exception: Exception?) {
+            DiagLog.add(DiagLog.Cat.WAKE, "Recognizer error: ${exception?.javaClass?.simpleName ?: "unknown"}")
+            stopMic(); setStatus("Microphone error. Retrying…"); main.postDelayed({ update() }, 5000)
+        }
         override fun onTimeout() { stopMic(); update() }
     }
 
+    /** Updates the status and the notification only when it changed (audit B3: no re-posting on every battery tick). */
     private fun setStatus(s: String) {
+        if (s == lastStatus) return
+        lastStatus = s
+        DiagLog.add(DiagLog.Cat.WAKE, "Status: $s")
         WakeBus.status.value = s
         getSystemService(NotificationManager::class.java).notify(NOTE_ID, note(s))
     }
@@ -181,6 +206,7 @@ class WakeService : Service() {
         worker.execute { m?.close() }
         worker.shutdown()
         WakeBus.running.value = false
+        WakeBus.micFree.value = true
         if (!WakeBus.status.value.startsWith("Android didn't")) WakeBus.status.value = "Off"
         super.onDestroy()
     }
@@ -188,6 +214,7 @@ class WakeService : Service() {
     companion object {
         const val ACTION_STOP = "com.ultron.app.wake.STOP"
         const val EXTRA_SCREEN_ONLY = "screen_only"
+        const val EXTRA_SENSITIVITY = "sensitivity"
         const val EXTRA_WAKE = "wake"
         private const val NOTE_ID = 41
         private const val HEARD_ID = 42

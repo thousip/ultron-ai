@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Decision D8: your Gemini API key is typed in the app and stored ENCRYPTED on this phone only
+ * Decision D8: your API keys (Gemini, and optional backup providers) are typed in the app and stored ENCRYPTED on this phone only
  * (AES-256-GCM with a key that lives in the Android Keystore and never leaves it). Never in Git, the APK or logs.
  */
 class SecretStore(context: Context) {
@@ -30,18 +30,19 @@ class SecretStore(context: Context) {
         return gen.generateKey()
     }
 
-    fun hasKey() = prefs.contains("gemini")
+    /** [name] is the provider's secret name ("gemini", "groq", "openrouter"). */
+    fun hasKey(name: String = "gemini") = prefs.contains(name)
 
-    fun save(secret: String): Boolean = try {
+    fun save(secret: String, name: String = "gemini"): Boolean = try {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val ct = c.doFinal(secret.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString("gemini", Base64.encodeToString(c.iv + ct, Base64.NO_WRAP)).commit()
+        prefs.edit().putString(name, Base64.encodeToString(c.iv + ct, Base64.NO_WRAP)).commit()
     } catch (e: Exception) {
         false
     }
 
-    fun load(): String? = try {
-        prefs.getString("gemini", null)?.let {
+    fun load(name: String = "gemini"): String? = try {
+        prefs.getString(name, null)?.let {
             val all = Base64.decode(it, Base64.NO_WRAP)
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, all, 0, 12)) }
             String(c.doFinal(all, 12, all.size - 12), Charsets.UTF_8)
@@ -50,8 +51,9 @@ class SecretStore(context: Context) {
         null
     }
 
-    fun delete() {
-        prefs.edit().remove("gemini").commit()
+    fun delete(name: String = "gemini") {
+        prefs.edit().remove(name).commit()
+        if (prefs.all.isNotEmpty()) return   // other providers' keys still need the Keystore key
         try {
             KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias)
         } catch (_: Exception) {

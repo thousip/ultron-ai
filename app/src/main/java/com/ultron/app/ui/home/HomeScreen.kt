@@ -211,6 +211,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onBatterySettings = { vm.openBatterySettings() },
                 onClearCrash = { vm.clearCrashLog() },
                 onClose = { vm.openSettings(false) },
+                vm = vm,
             )
         }
         if (ui.drawerOpen) {

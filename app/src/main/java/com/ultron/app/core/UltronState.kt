@@ -79,10 +79,19 @@ data class UiState(
     val hasGeminiKey: Boolean = false,
     val geminiModel: String = com.ultron.app.cloud.GeminiRequest.DEFAULT_MODEL,
     val cloudBusy: Boolean = false,
+    val geminiFallback: String = "",
+    val backupKind: com.ultron.app.cloud.ProviderKind? = null,
+    val backupModel: String = "",
+    val backupHasKey: Boolean = false,
+    val modelList: List<String> = emptyList(),
+    val modelListFor: com.ultron.app.cloud.ProviderKind? = null,
+    // Diagnostics (in memory only)
+    val diag: Map<com.ultron.app.diag.DiagLog.Cat, List<com.ultron.app.diag.DiagLog.Entry>> = emptyMap(),
     // M5 wake word "Sonu" (offline Vosk). OFF by default.
     val wakeEnabled: Boolean = false,
     val wakeRunning: Boolean = false,
     val wakeScreenOnly: Boolean = true,
+    val wakeSensitivity: com.ultron.app.wake.WakeWord.Sensitivity = com.ultron.app.wake.WakeWord.Sensitivity.NORMAL,
     val wakeModelReady: Boolean = false,
     val wakeDownload: Int = -1,          // -1 = not downloading, else 0..100
     val wakeStatus: String = "Off",

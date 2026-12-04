@@ -11,7 +11,10 @@ object GeminiRequest {
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
     const val MAX_CHARS = 1000
 
-    private const val PERSONA =
+    /** Room for "thinking" models: thinking tokens count against this cap, and 300 could leave no text (audit A2). */
+    const val MAX_OUTPUT_TOKENS = 1024
+
+    const val PERSONA =
         "You are ULTRON, a friendly, honest AI companion inside an Android app. Reply briefly (1-4 short sentences), " +
             "warmly and plainly, suitable to be spoken aloud. If the user writes in Telugu, reply in Telugu. " +
             "You cannot control the phone; never claim you did something on the phone. Never ask for passwords, OTPs or bank details."
@@ -43,10 +46,32 @@ object GeminiRequest {
     }
 
     /** The JSON body: persona + only this one message. */
-    fun body(text: String): String =
+    fun body(text: String, model: String = DEFAULT_MODEL): String =
         """{"systemInstruction":{"parts":[{"text":"${escape(PERSONA)}"}]},""" +
             """"contents":[{"role":"user","parts":[{"text":"${escape(text.trim())}"}]}],""" +
-            """"generationConfig":{"maxOutputTokens":300,"temperature":0.7}}"""
+            """"generationConfig":{"maxOutputTokens":$MAX_OUTPUT_TOKENS,"temperature":0.7${thinking(model)}}}"""
+
+    /** Gemini 2.5 Flash / Flash-Lite can switch thinking off (budget 0). Other models keep their default. */
+    fun thinking(model: String): String =
+        if (Regex("^gemini-2\\.5-flash(-lite)?$").matches(model.trim())) ""","thinkingConfig":{"thinkingBudget":0}""" else ""
+
+    /** Why the first candidate ended, e.g. STOP, MAX_TOKENS, SAFETY. */
+    fun finishReason(json: String): String? = stringValue(json, "finishReason")
+
+    /** Set when the whole prompt was blocked. */
+    fun blockReason(json: String): String? = json.indexOf("\"promptFeedback\"").takeIf { it >= 0 }?.let { stringValue(json, "blockReason", it) }
+
+    /** Model ids from GET /models that can answer questions (support generateContent). */
+    fun parseModels(json: String): List<String> {
+        val out = mutableListOf<String>()
+        val re = Regex("\"name\"\\s*:\\s*\"models/([^\"]+)\"")
+        val all = re.findAll(json).toList()
+        all.forEachIndexed { i, m ->
+            val end = if (i + 1 < all.size) all[i + 1].range.first else json.length
+            if (json.substring(m.range.last, end).contains("\"generateContent\"")) out += m.groupValues[1]
+        }
+        return out
+    }
 
     /** Reads the first JSON string value of [key] at or after [from]. Handles escapes, including \uXXXX. */
     fun stringValue(json: String, key: String, from: Int = 0): String? {

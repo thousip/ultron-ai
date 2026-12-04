@@ -43,4 +43,18 @@ class Prefs(context: Context) {
     var wakeScreenOnly: Boolean
         get() = p.getBoolean("wake_screen_only", true)
         set(v) = p.edit().putBoolean("wake_screen_only", v).apply()
+    /** Same-provider fallback model, e.g. a Flash-Lite model when the main one is overloaded. Empty = none. */
+    var geminiFallback: String
+        get() = p.getString("gemini_fallback", "") ?: ""
+        set(v) = p.edit().putString("gemini_fallback", v).apply()
+    /** Optional backup provider (another free provider with its own key). Empty = none. */
+    var backupProvider: String
+        get() = p.getString("backup_provider", "") ?: ""
+        set(v) = p.edit().putString("backup_provider", v).apply()
+    var backupModel: String
+        get() = p.getString("backup_model", "") ?: ""
+        set(v) = p.edit().putString("backup_model", v).apply()
+    var wakeSensitivity: String
+        get() = p.getString("wake_sensitivity", "NORMAL") ?: "NORMAL"
+        set(v) = p.edit().putString("wake_sensitivity", v).apply()
 }

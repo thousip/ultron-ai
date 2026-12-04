@@ -12,7 +12,9 @@ import java.util.zip.ZipInputStream
 /** Downloads (only when you tap Download) and checks the free offline Vosk model. Stored in ULTRON's private storage. */
 class WakeModel(private val ctx: Context) {
     val dir: File get() = File(ctx.filesDir, "wake/model")
-    fun ready() = File(dir, "am/final.mdl").exists() && File(dir, "conf/model.conf").exists()
+    /** Installed only if EVERY required model file exists and isn't empty (audit D2). */
+    fun missing(): List<String> = WakeWord.missingFiles { File(dir, it).let { f -> f.isFile && f.length() > 0 } }
+    fun ready() = missing().isEmpty()
 
     fun delete() { File(ctx.filesDir, "wake").deleteRecursively() }
 

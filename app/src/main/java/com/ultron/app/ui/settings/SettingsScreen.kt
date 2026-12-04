@@ -73,6 +73,7 @@ fun SettingsScreen(
     onBatterySettings: () -> Unit,
     onClearCrash: () -> Unit,
     onClose: () -> Unit,
+    vm: com.ultron.app.core.UltronViewModel,
 ) {
     var askWakeDownload by remember { mutableStateOf(false) }
     var askOnline by remember { mutableStateOf(false) }
@@ -81,6 +82,9 @@ fun SettingsScreen(
     var keyText by remember { mutableStateOf("") }
     var modelText by remember(ui.geminiModel) { mutableStateOf(ui.geminiModel) }
     var askClear by remember { mutableStateOf(false) }
+    var fallbackText by remember(ui.geminiFallback) { mutableStateOf(ui.geminiFallback) }
+    var backupKeyText by remember { mutableStateOf("") }
+    var backupModelText by remember(ui.backupModel) { mutableStateOf(ui.backupModel) }
 
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0E0606)).statusBarsPadding().navigationBarsPadding()
@@ -123,15 +127,23 @@ fun SettingsScreen(
             else -> {
                 Item(if (ui.wakeEnabled) "Wake word: ON · tap to turn off" else "Wake word: OFF · tap to turn on", onClick = { onWake(!ui.wakeEnabled) })
                 if (ui.wakeEnabled) Info("Status: ${ui.wakeStatus}")
+                Info("Sensitivity (Normal allows a short noise before \"Sonu\"; Eager also accepts similar sounds but may wake by mistake):")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WakeWord.Sensitivity.entries.forEach { s -> Chip(s.label, s == ui.wakeSensitivity) { vm.setWakeSensitivity(s) } }
+                }
+                Info("Testing tip: Settings → Diagnostics shows exactly what the wake model heard each time.")
                 Item(
                     if (ui.wakeScreenOnly) "Listen only while the screen is on: YES (saves battery)" else "Listen only while the screen is on: NO (uses more battery)",
                     onClick = { onWakeScreenOnly(!ui.wakeScreenOnly) },
                 )
-                Chip("Delete wake model", false) { onDeleteWake() }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Re-download model", false) { vm.redownloadWakeModel() }
+                    Chip("Delete wake model", false) { onDeleteWake() }
+                }
             }
         }
 
-        Section("Cloud AI (Gemini) · optional")
+        Section("Cloud AI · optional")
         Info("OFF by default. When ON, only questions ULTRON can't answer offline are sent to Google Gemini, as TEXT only: " +
             "never your voice, history, memory, notifications, contacts or screen. Private-looking text (OTPs, passwords, card or " +
             "phone numbers, emails) is never sent. Phone actions never use the cloud.")
@@ -164,6 +176,48 @@ fun SettingsScreen(
             label = { Text("Model name") }, modifier = Modifier.fillMaxWidth(),
         )
         if (modelText != ui.geminiModel) Chip("Save model", false) { onGeminiModel(modelText) }
+        OutlinedTextField(
+            value = fallbackText, onValueChange = { fallbackText = it.trim() }, singleLine = true,
+            label = { Text("Fallback model (used if the main one is overloaded)") }, modifier = Modifier.fillMaxWidth(),
+        )
+        if (fallbackText != ui.geminiFallback) Chip("Save fallback", false) { vm.setGeminiFallback(fallbackText) }
+        if (ui.hasGeminiKey) {
+            Info("\"Find models\" reads the live list of models your key can use and picks a stable Flash model (not a moving \"-latest\" alias).")
+            Chip(if (ui.cloudBusy) "Working…" else "Find models", false) { if (!ui.cloudBusy) vm.findModels(com.ultron.app.cloud.ProviderKind.GEMINI) }
+            if (ui.modelListFor == com.ultron.app.cloud.ProviderKind.GEMINI) ModelChips(ui.modelList, ui.geminiModel) { vm.setGeminiModel(it) }
+        }
+
+        Section("Backup AI provider · optional")
+        Info("If Gemini fails (overloaded, quota, bad key), ULTRON can ask a second free provider with ITS OWN key, still text only. " +
+            "Free quotas and model lists change; ULTRON never assumes a provider stays free. OpenRouter lists only its free (\":free\") models.")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("None", ui.backupKind == null) { vm.setBackupProvider(null) }
+            com.ultron.app.cloud.ProviderKind.entries.filter { it.openAi }.forEach { k -> Chip(k.label, ui.backupKind == k) { vm.setBackupProvider(k) } }
+        }
+        ui.backupKind?.let { k ->
+            if (ui.backupHasKey) {
+                Info("${k.label} key: saved, encrypted on this phone.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(if (ui.cloudBusy) "Working…" else "Find models", false) { if (!ui.cloudBusy) vm.findModels(k) }
+                    Chip("Delete key", false) { vm.deleteBackupKey() }
+                }
+            } else {
+                Info("Get a key at ${k.keyUrl}.")
+                OutlinedTextField(
+                    value = backupKeyText, onValueChange = { backupKeyText = it.trim() }, singleLine = true,
+                    label = { Text(k.keyHint) }, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Chip("Save key", false) { vm.saveKey(k, backupKeyText); backupKeyText = "" }
+            }
+            OutlinedTextField(
+                value = backupModelText, onValueChange = { backupModelText = it.trim() }, singleLine = true,
+                label = { Text("${k.label} model") }, modifier = Modifier.fillMaxWidth(),
+            )
+            if (backupModelText != ui.backupModel) Chip("Save model", false) { vm.setBackupModel(backupModelText) }
+            if (ui.modelListFor == k) ModelChips(ui.modelList, ui.backupModel) { vm.setBackupModel(it) }
+        }
 
         Section("Launcher mode · optional")
         Info("OFF by default. When ON, ULTRON can be your phone's Home screen: the Home button shows ULTRON, and \"▦ Apps\" opens all your apps. " +
@@ -217,6 +271,20 @@ fun SettingsScreen(
         Info("Permissions: Microphone (asked the first time you tap 🎙). Contacts (asked only when you say \"call\" or \"message\" a name).")
         Info("Phone actions run offline. Alarms, calls and messages always ask you first. ULTRON opens the dialer / SMS app; YOU press Call or Send.")
         Info("Payments, banking, OTPs and passwords are always blocked.")
+
+        Section("Diagnostics")
+        Info("Kept in memory only (cleared when ULTRON closes), never saved or sent. Keys, numbers and emails are removed. " +
+            "The wake model can only \"hear\" its few wake sounds or [unk], so no conversation is recorded here.")
+        com.ultron.app.diag.DiagLog.Cat.entries.forEach { c ->
+            val list = ui.diag[c].orEmpty()
+            Text("${c.label} (last ${c.max})", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            if (list.isEmpty()) Info("—")
+            list.forEach { e -> Info("${timeFmt.format(java.util.Date(e.time))}  ${e.text}") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Refresh", false) { vm.refreshDiag() }
+            Chip("Clear", false) { vm.clearDiag() }
+        }
 
         Section("About")
         Info("ULTRON ${BuildConfig.VERSION_NAME} (build ${BuildConfig.COMMIT})")
@@ -283,6 +351,16 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { onClearConversation(); askClear = false }) { Text("Delete all", color = UltronColors.Red) } },
             dismissButton = { TextButton(onClick = { askClear = false }) { Text("Cancel") } },
         )
+    }
+}
+
+private val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+
+@Composable
+private fun ModelChips(models: List<String>, selected: String, onPick: (String) -> Unit) {
+    Info("Tap a model to use it:")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        models.take(40).forEach { m -> Chip(m, m == selected) { onPick(m) } }
     }
 }
 

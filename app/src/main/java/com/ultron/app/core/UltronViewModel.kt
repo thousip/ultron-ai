@@ -16,7 +16,11 @@ import com.ultron.app.actions.Contact
 import com.ultron.app.actions.SafetyGate
 import com.ultron.app.anim.ReplyCategory
 import com.ultron.app.brain.CompanionBrain
-import com.ultron.app.cloud.GeminiClient
+import com.ultron.app.cloud.CloudClient
+import com.ultron.app.cloud.CloudTarget
+import com.ultron.app.cloud.ProviderKind
+import com.ultron.app.cloud.Providers
+import com.ultron.app.diag.DiagLog
 import com.ultron.app.cloud.GeminiRequest
 import com.ultron.app.cloud.SecretStore
 import com.ultron.app.launcher.CrashLog
@@ -44,6 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,7 +63,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val history = ConversationStore(app)
     private val actions = ActionExecutor(app)
     private val secrets = SecretStore(app)
-    private val gemini = GeminiClient()
+    private val cloud = CloudClient()
     private val wakeModel = WakeModel(app)
     private val panels = PanelSource(app)
     private val taskStore = TaskStore(app)
@@ -66,6 +72,9 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech,
             cloudAi = prefs.cloudAi && secrets.hasKey(), hasGeminiKey = secrets.hasKey(), geminiModel = prefs.geminiModel,
+            geminiFallback = prefs.geminiFallback, backupKind = ProviderKind.entries.firstOrNull { it.name == prefs.backupProvider },
+            backupModel = prefs.backupModel,
+            wakeSensitivity = WakeWord.Sensitivity.entries.firstOrNull { it.name == prefs.wakeSensitivity } ?: WakeWord.Sensitivity.NORMAL,
             wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
             animIntensity = prefs.animIntensity, animSpeed = prefs.animSpeed,
         ),
@@ -96,6 +105,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             showMood(CharacterState.ERROR, 2500)
             showMessage(message)
         }
+        override fun onStatus(message: String) = showMessage(message)
     })
 
     init {
@@ -109,6 +119,18 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         refreshMemories()
+        _ui.update { it.copy(backupHasKey = it.backupKind?.let { k -> secrets.hasKey(k.secretName) } ?: false) }
+        // Diagnostics: refresh the in-memory log on screen while Settings is open.
+        viewModelScope.launch {
+            var seen = -1
+            while (true) {
+                if (_ui.value.settingsOpen && DiagLog.version != seen) { seen = DiagLog.version; refreshDiag() }
+                delay(1000)
+            }
+        }
+        logExitReasons()
+        val missing = wakeModel.missing()
+        if (missing.size in 1 until WakeWord.REQUIRED_FILES.size) DiagLog.add(DiagLog.Cat.WAKE, "Model incomplete: ${missing.size} file(s) missing")
         // Home button while ULTRON is the launcher: close everything and show the character.
         viewModelScope.launch {
             AppEvents.home.collect {
@@ -176,9 +198,14 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                 moodJob?.cancel()
                 _ui.update { it.copy(listening = true, partial = "", state = CharacterState.LISTENING) }
                 if (s.wakeRunning) {
-                    // Free the microphone from the wake-word listener first (it resumes when listening ends).
+                    // Handshake: ask the wake-word listener to let go of the microphone and WAIT until it has
+                    // (instead of guessing with a fixed delay). It resumes when listening ends.
                     WakeBus.requestPause()
-                    viewModelScope.launch { delay(250); if (_ui.value.listening) speechIn.start(s.lang.tag, s.onlineSpeech) }
+                    viewModelScope.launch {
+                        val freed = withTimeoutOrNull(1500) { WakeBus.micFree.first { it } } != null
+                        if (!freed) DiagLog.add(DiagLog.Cat.VOICE, "Wake service didn't release the mic within 1.5 s")
+                        if (_ui.value.listening) speechIn.start(s.lang.tag, s.onlineSpeech)
+                    }
                 } else {
                     speechIn.start(s.lang.tag, s.onlineSpeech)
                 }
@@ -282,37 +309,52 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- M4 optional cloud AI ----------
-    /** Sends ONLY this text to Gemini (D7). Returns the answer, or null (with an honest note) to fall back offline. */
+    // ---------- M4 / S4 cloud AI (free providers, retries, fallback) ----------
+    private fun mainTarget(): CloudTarget? = secrets.load(ProviderKind.GEMINI.secretName)?.let { CloudTarget(ProviderKind.GEMINI, _ui.value.geminiModel, it) }
+
+    private fun backupTarget(): CloudTarget? {
+        val k = _ui.value.backupKind ?: return null
+        val key = secrets.load(k.secretName) ?: return null
+        return CloudTarget(k, _ui.value.backupModel, key)
+    }
+
+    private fun route(): List<CloudTarget> = Providers.route(mainTarget(), _ui.value.geminiFallback, backupTarget())
+
+    /** Sends ONLY this text (D7). Returns the answer, or null (with an honest note) to fall back to the offline brain. */
     private suspend fun askCloud(text: String, question: Boolean): String? {
         GeminiRequest.refuseReason(text)?.let { showMessage("Not sent to Cloud AI: $it. Answered offline."); return null }
-        val key = secrets.load() ?: run { showMessage("Cloud AI key missing or unreadable. Answered offline."); return null }
+        val r = route()
+        if (r.isEmpty()) { showMessage("Cloud AI has no usable key/model. Answered offline."); return null }
         _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
-        val r = gemini.ask(text, key, _ui.value.geminiModel)
+        val res = withContext(Dispatchers.IO) { cloud.ask(text, r) }
         _ui.update { it.copy(cloudBusy = false) }
-        return when (r) {
-            is GeminiClient.Result.Ok -> r.text
-            is GeminiClient.Result.Err -> { showMessage("Cloud AI failed: ${r.message}. Answered offline."); null }
+        return when (res) {
+            is CloudClient.Result.Ok -> res.text
+            is CloudClient.Result.Err -> { showMessage("Cloud AI failed: ${res.message}. Answered offline."); null }
         }
     }
 
     fun setCloudAi(on: Boolean) {
-        if (on && !secrets.hasKey()) return showMessage("Save your Gemini API key first.")
+        if (on && route().isEmpty()) return showMessage("Save an API key first.")
         prefs.cloudAi = on
         _ui.update { it.copy(cloudAi = on) }
-        showMessage(if (on) "Cloud AI ON: only questions ULTRON can't answer offline are sent to Gemini (text only)." else "Cloud AI OFF: everything stays on this phone.")
+        showMessage(if (on) "Cloud AI ON: only questions ULTRON can't answer offline are sent (text only)." else "Cloud AI OFF: everything stays on this phone.")
     }
 
-    fun saveGeminiKey(key: String) {
+    fun saveGeminiKey(key: String) = saveKey(ProviderKind.GEMINI, key)
+
+    fun saveKey(kind: ProviderKind, key: String) {
         val k = key.trim()
-        if (k.length < 20 || k.any { it.isWhitespace() }) return showMessage("That doesn't look like a Gemini API key.")
-        val ok = secrets.save(k)
-        _ui.update { it.copy(hasGeminiKey = secrets.hasKey()) }
-        showMessage(if (ok) "Key saved, encrypted on this phone." else "Couldn't save the key securely on this phone.")
+        if (k.length < 20 || k.any { it.isWhitespace() }) return showMessage("That doesn't look like a ${kind.keyHint}.")
+        val ok = secrets.save(k, kind.secretName)
+        _ui.update {
+            it.copy(hasGeminiKey = secrets.hasKey(ProviderKind.GEMINI.secretName), backupHasKey = it.backupKind?.let { b -> secrets.hasKey(b.secretName) } ?: false)
+        }
+        showMessage(if (ok) "${kind.label} key saved, encrypted on this phone." else "Couldn't save the key securely on this phone.")
     }
 
     fun deleteGeminiKey() {
-        secrets.delete()
+        secrets.delete(ProviderKind.GEMINI.secretName)
         prefs.cloudAi = false
         _ui.update { it.copy(hasGeminiKey = false, cloudAi = false) }
         showMessage("Gemini key deleted. Cloud AI is OFF.")
@@ -320,25 +362,110 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setGeminiModel(m: String) {
         val model = m.trim().ifEmpty { GeminiRequest.DEFAULT_MODEL }
-        if (!GeminiRequest.validModel(model)) return showMessage("Model names look like \"${GeminiRequest.DEFAULT_MODEL}\".")
+        if (!Providers.validModel(model)) return showMessage("That isn't a valid model name.")
         prefs.geminiModel = model
         _ui.update { it.copy(geminiModel = model) }
-        showMessage("Model set to $model.")
+        showMessage("Main model set to $model.")
     }
 
-    /** Sends a harmless fixed test sentence, so you can check the key without sharing anything. */
-    fun testGemini() {
-        val key = secrets.load() ?: return showMessage("Save your Gemini API key first.")
+    fun setGeminiFallback(m: String) {
+        val model = m.trim()
+        if (model.isNotEmpty() && !Providers.validModel(model)) return showMessage("That isn't a valid model name.")
+        prefs.geminiFallback = model
+        _ui.update { it.copy(geminiFallback = model) }
+        showMessage(if (model.isEmpty()) "No fallback model." else "Fallback model set to $model.")
+    }
+
+    fun setBackupProvider(kind: ProviderKind?) {
+        prefs.backupProvider = kind?.name ?: ""
+        if (kind == null) prefs.backupModel = ""
+        _ui.update {
+            it.copy(backupKind = kind, backupModel = if (kind == null) "" else it.backupModel,
+                backupHasKey = kind?.let { k -> secrets.hasKey(k.secretName) } ?: false, modelList = emptyList(), modelListFor = null)
+        }
+    }
+
+    fun setBackupModel(m: String) {
+        val model = m.trim()
+        if (model.isNotEmpty() && !Providers.validModel(model)) return showMessage("That isn't a valid model name.")
+        prefs.backupModel = model
+        _ui.update { it.copy(backupModel = model) }
+        showMessage("Backup model set to $model.")
+    }
+
+    fun deleteBackupKey() {
+        val k = _ui.value.backupKind ?: return
+        secrets.delete(k.secretName)
+        _ui.update { it.copy(backupHasKey = false) }
+        showMessage("${k.label} key deleted.")
+    }
+
+    /** Reads the live list of models this key can use (OpenRouter: free models only). Sends no user text. */
+    fun findModels(kind: ProviderKind) {
+        val key = secrets.load(kind.secretName) ?: return showMessage("Save the ${kind.label} key first.")
         viewModelScope.launch {
             _ui.update { it.copy(cloudBusy = true) }
-            val r = gemini.ask("Say hello in five words.", key, _ui.value.geminiModel)
+            val (models, err) = withContext(Dispatchers.IO) { cloud.listModels(kind, key) }
+            _ui.update { it.copy(cloudBusy = false, modelList = models, modelListFor = kind) }
+            if (err != null) return@launch showMessage("Couldn't list models: $err.")
+            if (models.isEmpty()) return@launch showMessage("${kind.label} listed no usable models for this key.")
+            if (kind == ProviderKind.GEMINI) {
+                val s = _ui.value
+                // Avoid moving aliases when a stable model exists (audit A). Only changes the untouched default.
+                val stable = Providers.pickStableGemini(models)
+                if (stable != null && (s.geminiModel == GeminiRequest.DEFAULT_MODEL || s.geminiModel !in models)) setGeminiModel(stable)
+                val lite = Providers.pickStableGemini(models, lite = true)
+                if (lite != null && s.geminiFallback.isEmpty()) setGeminiFallback(lite)
+                showMessage("Found ${models.size} models. Main: ${_ui.value.geminiModel}; fallback: ${_ui.value.geminiFallback.ifEmpty { "none" }}.")
+            } else {
+                showMessage("Found ${models.size} models. Tap one to use it.")
+            }
+        }
+    }
+
+    /** Sends a harmless fixed test sentence along the whole route, so you can check keys without sharing anything. */
+    fun testGemini() {
+        val r = route()
+        if (r.isEmpty()) return showMessage("Save an API key first.")
+        viewModelScope.launch {
+            _ui.update { it.copy(cloudBusy = true) }
+            val res = withContext(Dispatchers.IO) { cloud.ask("Say hello in five words.", r) }
             _ui.update { it.copy(cloudBusy = false) }
-            showMessage(when (r) {
-                is GeminiClient.Result.Ok -> "Gemini works ✓ It said: ${r.text.take(80)}"
-                is GeminiClient.Result.Err -> "Gemini test failed: ${r.message}."
+            refreshDiag()
+            showMessage(when (res) {
+                is CloudClient.Result.Ok -> "Cloud AI works ✓ (${res.via}) It said: ${res.text.take(80)}"
+                is CloudClient.Result.Err -> "Cloud AI test failed: ${res.message}. Details: Settings → Diagnostics."
             })
         }
     }
+
+    // ---------- diagnostics ----------
+    /** Why ULTRON's process ended the last times (Android 11+): shows native crashes (e.g. in the wake engine) and kills. */
+    private fun logExitReasons() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        try {
+            val am = getApplication<Application>().getSystemService(android.app.ActivityManager::class.java)
+            am.getHistoricalProcessExitReasons(null, 0, 3).forEach { e ->
+                val why = when (e.reason) {
+                    android.app.ApplicationExitInfo.REASON_CRASH -> "crash"
+                    android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+                    android.app.ApplicationExitInfo.REASON_ANR -> "not responding (ANR)"
+                    android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+                    android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "stopped by user"
+                    android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "closed normally"
+                    android.app.ApplicationExitInfo.REASON_SIGNALED -> "killed by the system"
+                    android.app.ApplicationExitInfo.REASON_OTHER -> "other (often the phone's battery manager)"
+                    else -> "reason ${e.reason}"
+                }
+                val at = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US).format(java.util.Date(e.timestamp))
+                DiagLog.add(DiagLog.Cat.SYSTEM, "Earlier exit $at: $why")
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun refreshDiag() = _ui.update { it.copy(diag = DiagLog.Cat.entries.associateWith { c -> DiagLog.entries(c) }) }
+    fun clearDiag() { DiagLog.clear(); refreshDiag() }
 
     // ---------- M5 wake word ----------
     private fun hasMic() = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
@@ -347,6 +474,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private fun startWakeService() {
         val app = getApplication<Application>()
         val i = android.content.Intent(app, WakeService::class.java).putExtra(WakeService.EXTRA_SCREEN_ONLY, prefs.wakeScreenOnly)
+            .putExtra(WakeService.EXTRA_SENSITIVITY, prefs.wakeSensitivity)
         try {
             androidx.core.content.ContextCompat.startForegroundService(app, i)
         } catch (e: Exception) {
@@ -387,6 +515,21 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         prefs.wakeScreenOnly = only
         _ui.update { it.copy(wakeScreenOnly = only) }
         if (_ui.value.wakeEnabled) { stopWakeService(); viewModelScope.launch { delay(400); startWakeService() } }
+    }
+
+    fun setWakeSensitivity(s: WakeWord.Sensitivity) {
+        prefs.wakeSensitivity = s.name
+        _ui.update { it.copy(wakeSensitivity = s) }
+        if (_ui.value.wakeEnabled) startWakeService()   // the running service switches grammar
+    }
+
+    /** Deletes a broken/incomplete model and downloads a fresh, checksum-verified copy. */
+    fun redownloadWakeModel() {
+        val wasOn = _ui.value.wakeEnabled
+        if (wasOn) { prefs.wakeEnabled = false; _ui.update { it.copy(wakeEnabled = false) }; stopWakeService() }
+        wakeModel.delete()
+        _ui.update { it.copy(wakeModelReady = false) }
+        downloadWakeModel()
     }
 
     fun downloadWakeModel() {
@@ -747,7 +890,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        speechIn.stop()
+        speechIn.release()
         speechOut.shutdown()
     }
 }

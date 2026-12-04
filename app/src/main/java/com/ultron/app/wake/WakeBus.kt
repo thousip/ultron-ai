@@ -17,6 +17,8 @@ object WakeBus {
     /** What the service is doing, shown in Settings and the notification. */
     val status = MutableStateFlow("Off")
     val running = MutableStateFlow(false)
+    /** True when the wake service is NOT holding the microphone (the handshake for push-to-talk). */
+    val micFree = MutableStateFlow(true)
     @Volatile var appVisible = false
 
     fun wake() { _wakes.tryEmit(Unit) }
