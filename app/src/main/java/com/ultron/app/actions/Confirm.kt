@@ -84,6 +84,12 @@ object Confirm {
         is Command.FileRename -> "Renaming…"
         Command.FilesOrganize -> "Sorting files…"
         Command.FileReport -> "Writing the report…"
+        is Command.ProjectAdd, is Command.ProjectItem, is Command.ProjectTaskDone, is Command.ProjectDeadline -> "Updating the project…"
+        Command.ProjectList, is Command.ProjectReport -> "Reading your projects…"
+        is Command.DevStatus -> "Checking GitHub…"
+        Command.DevWatchBuild -> "Watching the build…"
+        is Command.DevAsk -> "Asking the coding helper…"
+        is Command.DevTask -> "Preparing the task…"
         else -> "Working…"
     }
 }

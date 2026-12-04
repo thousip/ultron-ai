@@ -75,6 +75,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             geminiFallback = prefs.geminiFallback, backupKind = ProviderKind.entries.firstOrNull { it.name == prefs.backupProvider },
             backupModel = prefs.backupModel,
             filesFolder = prefs.filesFolder.takeIf { it.isNotBlank() }?.let { Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifBlank { "chosen folder" } },
+            devRepo = prefs.devRepo,
             phoneControl = prefs.phoneControl, handsFree = prefs.handsFree, wakeAck = prefs.wakeAck, onlineFirst = prefs.onlineFirst,
             wakeSensitivity = WakeWord.Sensitivity.entries.firstOrNull { it.name == prefs.wakeSensitivity } ?: WakeWord.Sensitivity.NORMAL,
             wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
@@ -309,6 +310,9 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                         else runCommand(parsed, userTe, question, lastAnswer)
                     }
                     is Command.SuggestReply -> suggestReply(cmd.who, userTe)
+                    is Command.DevAsk -> devAsk(cmd.text, userTe)
+                    is Command.DevTask -> devTask(cmd.text, userTe)
+                    Command.DevWatchBuild -> watchBuild(userTe)
                     is Command.PickReply -> {
                         val d = replyDraft
                         val text = d?.options?.getOrNull(cmd.n - 1)
@@ -800,6 +804,75 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Feature 07: coding partner ----------
+    private var buildWatch: Job? = null
+
+    /** Sends ONLY this text to Cloud AI with a coding-helper instruction. Needs Cloud AI ON. */
+    private suspend fun devAsk(text: String, te: Boolean) {
+        if (!_ui.value.cloudAi) return respond(
+            if (te) "దీనికి Cloud AI ఆన్ చేయాలి." else "The coding helper needs Cloud AI. Turn it on in Settings → Cloud AI (only this question would be sent).",
+            te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        val r = route()
+        _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING) }
+        val res = withContext(Dispatchers.IO) { cloud.ask(text, r, system = com.ultron.app.features.DevRules.DEV_PERSONA) }
+        _ui.update { it.copy(cloudBusy = false) }
+        when (res) {
+            is CloudClient.Result.Ok -> respond(res.text, false, CharacterState.EXPLAINING, ReplyCategory.INFO)
+            is CloudClient.Result.Err -> respond("The coding helper couldn't answer: ${res.message}.", false, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+        }
+    }
+
+    /** Saves the task in the ULTRON project and opens Android's share sheet so YOU can send it to Claude Code. */
+    private fun devTask(text: String, te: Boolean) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val store = actions.features.projects
+                val p = com.ultron.app.features.ProjectRules.find("ULTRON", store.all()) ?: return@withContext false
+                store.put(p.copy(tasks = p.tasks + com.ultron.app.features.ProjectRules.Item("Claude: $text", time = System.currentTimeMillis())))
+            }
+            val share = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, com.ultron.app.features.DevRules.claudeTask(prefs.devRepo, text))
+            val opened = try {
+                getApplication<Application>().startActivity(Intent.createChooser(share, "Send task to…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            } catch (_: Exception) { false }
+            respond(
+                (if (saved) "Saved as a task in the ULTRON project. " else "") +
+                    (if (opened) "Pick Claude (or any app) in the share sheet to hand it over." else "Couldn't open the share sheet."),
+                te, if (opened) CharacterState.SUCCESS else CharacterState.ERROR, if (opened) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED,
+            )
+        }
+    }
+
+    /** Checks the latest GitHub build every 30 s (max 20 min) and tells you when it finishes. */
+    private fun watchBuild(te: Boolean) {
+        buildWatch?.cancel()
+        respond("Okay, I'll watch the latest build of ${prefs.devRepo} and tell you when it finishes.", false, CharacterState.WORKING, ReplyCategory.ACTION_DONE)
+        buildWatch = viewModelScope.launch {
+            val dev = com.ultron.app.features.DevClient()
+            val until = System.currentTimeMillis() + 20 * 60_000
+            while (System.currentTimeMillis() < until) {
+                val (run, err) = withContext(Dispatchers.IO) { dev.latestRun(prefs.devRepo) }
+                if (err != null) { respond("Stopped watching: $err", false, CharacterState.ERROR, ReplyCategory.ACTION_FAILED); return@launch }
+                if (run != null && run.status == "completed") {
+                    respond(com.ultron.app.features.DevRules.runText(run), false,
+                        if (run.conclusion == "success") CharacterState.SUCCESS else CharacterState.ERROR,
+                        if (run.conclusion == "success") ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED)
+                    return@launch
+                }
+                delay(30_000)
+            }
+            respond("I stopped watching after 20 minutes; the build still hasn't finished.", false, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        }
+    }
+
+    fun setDevRepo(r: String) {
+        val repo = r.trim()
+        if (!com.ultron.app.features.DevRules.validRepo(repo)) return showMessage("Use the form owner/repository, e.g. thousip/ultron-ai.")
+        prefs.devRepo = repo
+        _ui.update { it.copy(devRepo = repo) }
+        showMessage("Coding partner repository: $repo.")
+    }
+
     // ---------- Feature 10: the folder you picked ----------
     fun setFilesFolder(uri: Uri) {
         val app = getApplication<Application>()
@@ -854,6 +927,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     fun stopAll(te: Boolean = _ui.value.lang == VoiceLang.TELUGU) {
         listenAfterSpeech = false
         chainJob?.cancel(); chainJob = null
+        buildWatch?.cancel(); buildWatch = null
         speechOut.stop()
         speechIn.stop()
         _ui.update { it.copy(listening = false, partial = "", level = 0f, chainRunning = false, progress = null, state = CharacterState.IDLE) }

@@ -32,7 +32,7 @@ object DiagLog {
 
     fun clear() = synchronized(lists) { lists.values.forEach { it.clear() }; version++ }
 
-    private val SECRET = Regex("(AIza[0-9A-Za-z_\\-]{10,}|sk-[0-9A-Za-z_\\-]{10,}|gsk_[0-9A-Za-z]{10,}|ghp_[0-9A-Za-z]{10,}|(?i)bearer\\s+\\S+)")
+    private val SECRET = Regex("(?i)(?<![A-Za-z0-9_])(AIza[0-9A-Za-z_\\-]{10,}|sk-[0-9A-Za-z_\\-]{10,}|gsk_[0-9A-Za-z]{10,}|ghp_[0-9A-Za-z]{10,}|bearer\\s+\\S+)")
     private val EMAIL = Regex("[\\w.+-]+@[\\w-]+\\.[\\w.]+")
     private val DIGITS = Regex("(?<![\\d.])\\+?\\d[\\d -]{3,}\\d(?![\\d.])")
 

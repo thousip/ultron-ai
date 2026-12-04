@@ -33,7 +33,7 @@ class CloudClient(
     private fun label(t: CloudTarget) = "${t.kind.label} · ${t.model}"
 
     /** Tries each target in order. Returns the first answer, or the most useful error. */
-    fun ask(text: String, route: List<CloudTarget>, deadlineMs: Long = CloudPolicy.DEADLINE_MS): Result {
+    fun ask(text: String, route: List<CloudTarget>, deadlineMs: Long = CloudPolicy.DEADLINE_MS, system: String = GeminiRequest.PERSONA): Result {
         if (route.isEmpty()) return Result.Err("no cloud provider is set up", 0)
         val start = now()
         var last: Result.Err? = null
@@ -52,7 +52,7 @@ class CloudClient(
             while (true) {
                 val left = deadlineMs - (now() - start)
                 if (left < 1500) return last ?: Result.Err(CloudPolicy.describe(CloudPolicy.TIMEOUT, null, t.kind.label, t.model), CloudPolicy.TIMEOUT)
-                val r = once(text, t, minOf(CloudPolicy.CONNECT_MS.toLong(), left).toInt(), minOf(CloudPolicy.READ_MS.toLong(), left).toInt())
+                val r = once(text, t, minOf(CloudPolicy.CONNECT_MS.toLong(), left).toInt(), minOf(CloudPolicy.READ_MS.toLong(), left).toInt(), system)
                 if (r is Result.Ok) return r
                 last = r as Result.Err
                 if (!CloudPolicy.retryable(r.code) || attempt >= CloudPolicy.MAX_RETRIES) break
@@ -66,10 +66,10 @@ class CloudClient(
         return last ?: Result.Err("no answer", 0)
     }
 
-    private fun once(text: String, t: CloudTarget, connectMs: Int, readMs: Int): Result {
+    private fun once(text: String, t: CloudTarget, connectMs: Int, readMs: Int, system: String): Result {
         val t0 = now()
         val url = if (t.kind.openAi) OpenAiRequest.endpoint(t.kind) else GeminiRequest.endpoint(t.model)
-        val body = if (t.kind.openAi) OpenAiRequest.body(text, t.model) else GeminiRequest.body(text, t.model)
+        val body = if (t.kind.openAi) OpenAiRequest.body(text, t.model, system) else GeminiRequest.body(text, t.model, system)
         val resp = http.request("POST", url, headers(t), body, connectMs, readMs)
         val ms = now() - t0
         if (resp.code !in 200..299) {

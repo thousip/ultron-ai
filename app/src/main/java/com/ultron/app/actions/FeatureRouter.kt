@@ -162,3 +162,42 @@ object FilesRouter {
         return null
     }
 }
+
+/** Phrases for projects and the coding partner (Features 07/08). */
+object WorkRouter {
+    fun parse(t: String): Command? {
+        // coding partner
+        if (Regex("^(?:check |what(?:'s| is) )?(?:the )?(?:latest |last )?build(?: status)?$|^is the build (?:passing|green|ok|broken|failing)$|^(?:did|has) the build (?:pass|fail|finish)(?:ed)?$|^ci status$").matches(t)) return Command.DevStatus(DevWhat.BUILD)
+        if (Regex("^(?:what(?:'s| is) )?(?:the )?(?:latest|last) commit$|^what changed last$").matches(t)) return Command.DevStatus(DevWhat.COMMIT)
+        if (Regex("^(?:how many |any |show |list )?(?:open )?issues$|^(?:check )?(?:the )?github issues$").matches(t)) return Command.DevStatus(DevWhat.ISSUES)
+        if (Regex("^(?:how many |any |show |list )?(?:open )?pull requests$|^(?:any )?prs$").matches(t)) return Command.DevStatus(DevWhat.PULLS)
+        if (Regex("^(?:watch|monitor|follow) (?:the )?build$|^tell me when the build (?:is done|finishes)$").matches(t)) return Command.DevWatchBuild
+        Regex("^(?:explain|debug|diagnose|help me fix|how do i fix) (?:this |the )?(?:error|bug|crash|exception)[:,]? (.+)$").find(t)?.let { return Command.DevAsk("Explain this error and how to fix it: " + it.groupValues[1]) }
+        Regex("^(?:write|generate|suggest) (?:a |some )?(?:unit )?tests? (?:for|of) (.+)$").find(t)?.let { return Command.DevAsk("Suggest short unit tests (Kotlin, JUnit) for: " + it.groupValues[1]) }
+        Regex("^(?:review|check) (?:this |my )?code[:,]? (.+)$").find(t)?.let { return Command.DevAsk("Review this code briefly and name real problems only: " + it.groupValues[1]) }
+        Regex("^(?:claude|coding) task[:,]? (.+)$|^(?:create|make|add) (?:a )?(?:claude|coding) task(?: to)? (.+)$").find(t)?.let {
+            return Command.DevTask((it.groupValues[1].ifEmpty { it.groupValues[2] }).trim())
+        }
+        // projects
+        Regex("^(?:create|start|new|add) (?:a )?(?:new )?project (?:called |named )?(.+)$").find(t)?.let { return Command.ProjectAdd(it.groupValues[1].trim()) }
+        if (Regex("^(?:list|show|what are)(?: my| the)? projects$").matches(t)) return Command.ProjectList
+        Regex("^add (?:a )?(note|task|milestone) (?:to|for|in) (?:the )?(?:project )?(.+?)(?: project)? (?:saying|that says|that|:) (.+)$").find(t)?.let {
+            return Command.ProjectItem(it.groupValues[2].trim(), it.groupValues[1], it.groupValues[3].trim())
+        }
+        Regex("^add (?:a )?(note|task|milestone) (.+?) to (?:the )?(.+?) project$").find(t)?.let {
+            return Command.ProjectItem(it.groupValues[3].trim(), it.groupValues[1], it.groupValues[2].trim())
+        }
+        Regex("^(?:mark|complete|finish|tick off) (?:the )?task (.+?)(?: as)?(?: done| complete| finished)? (?:in|for|on) (?:the )?(?:project )?(.+?)(?: project)?$").find(t)?.let {
+            return Command.ProjectTaskDone(it.groupValues[2].trim(), it.groupValues[1].trim())
+        }
+        Regex("^set (?:the )?(.+?)(?: project)? deadline (?:to|for|on|as) (.+)$|^(?:the )?(.+?)(?: project)? deadline is (.+)$").find(t)?.let {
+            val g = it.groupValues
+            return if (g[1].isNotEmpty()) Command.ProjectDeadline(g[1].trim(), g[2].trim()) else Command.ProjectDeadline(g[3].trim(), g[4].trim())
+        }
+        Regex("^how(?: is|'s) (?:the )?(?:project )?(.+?)(?: project)? going$|^(?:project |progress )report(?: (?:for|on) (.+))?$|^(?:report on|progress (?:of|on)|status of) (?:the )?(?:project )?(.+?)(?: project)?$|^(.+?) project (?:progress|status|report)$").find(t)?.let {
+            val name = it.groupValues.drop(1).firstOrNull { g -> g.isNotBlank() }?.trim()
+            return Command.ProjectReport(name)
+        }
+        return null
+    }
+}

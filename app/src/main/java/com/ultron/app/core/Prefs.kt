@@ -81,4 +81,8 @@ class Prefs(context: Context) {
     var filesFolder: String
         get() = p.getString("files_folder", "") ?: ""
         set(v) = p.edit().putString("files_folder", v).apply()
+    /** Feature 07: the PUBLIC GitHub repository the coding partner reports on. */
+    var devRepo: String
+        get() = p.getString("dev_repo", null) ?: com.ultron.app.features.DevRules.DEFAULT_REPO
+        set(v) = p.edit().putString("dev_repo", v).apply()
 }

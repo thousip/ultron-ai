@@ -46,8 +46,8 @@ object GeminiRequest {
     }
 
     /** The JSON body: persona + only this one message. */
-    fun body(text: String, model: String = DEFAULT_MODEL): String =
-        """{"systemInstruction":{"parts":[{"text":"${escape(PERSONA)}"}]},""" +
+    fun body(text: String, model: String = DEFAULT_MODEL, system: String = PERSONA): String =
+        """{"systemInstruction":{"parts":[{"text":"${escape(system)}"}]},""" +
             """"contents":[{"role":"user","parts":[{"text":"${escape(text.trim())}"}]}],""" +
             """"generationConfig":{"maxOutputTokens":$MAX_OUTPUT_TOKENS,"temperature":0.7${thinking(model)}}}"""
 

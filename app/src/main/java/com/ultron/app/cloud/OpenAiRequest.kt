@@ -5,9 +5,9 @@ object OpenAiRequest {
     fun endpoint(kind: ProviderKind) = kind.base + "/chat/completions"
     fun modelsEndpoint(kind: ProviderKind) = kind.base + "/models"
 
-    fun body(text: String, model: String): String =
+    fun body(text: String, model: String, system: String = GeminiRequest.PERSONA): String =
         """{"model":"${GeminiRequest.escape(model.trim())}","messages":[""" +
-            """{"role":"system","content":"${GeminiRequest.escape(GeminiRequest.PERSONA)}"},""" +
+            """{"role":"system","content":"${GeminiRequest.escape(system)}"},""" +
             """{"role":"user","content":"${GeminiRequest.escape(text.trim())}"}],""" +
             """"max_tokens":${GeminiRequest.MAX_OUTPUT_TOKENS},"temperature":0.7}"""
 

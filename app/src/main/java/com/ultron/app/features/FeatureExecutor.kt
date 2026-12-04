@@ -147,11 +147,56 @@ class FeatureExecutor(private val ctx: Context) {
             val name = fm.create("ULTRON report ${now.toLocalDate()}", text)
             if (name != null) ok(s(te, "Wrote \"$name\" with your plan and lists.", "\"$name\" రిపోర్ట్ రాశాను.")) else fail(s(te, "Couldn't write the report.", "రిపోర్ట్ రాయలేకపోయాను."))
         }
+        // ----- Feature 08: projects -----
+        is Command.ProjectAdd -> {
+            val name = c.name.trim().replaceFirstChar { it.uppercase() }.take(40)
+            if (ProjectRules.find(name, projects.all())?.let { ProjectRules.squash(it.name) == ProjectRules.squash(name) } == true)
+                ok(s(te, "The project $name already exists.", "$name ప్రాజెక్ట్ ఇప్పటికే ఉంది."))
+            else if (projects.put(ProjectRules.Project(name))) ok(s(te, "Created the project $name.", "$name ప్రాజెక్ట్ సృష్టించాను."))
+            else fail(s(te, "Couldn't save the project.", "ప్రాజెక్ట్ సేవ్ కాలేదు."))
+        }
+        Command.ProjectList -> ok(s(te, "Your projects: ", "నీ ప్రాజెక్టులు: ") + projects.all().joinToString(", ") { p ->
+            "${p.name} (${p.tasks.count { it.done }}/${p.tasks.size} tasks)" } + ".")
+        is Command.ProjectItem -> project(c.project, te) { p ->
+            val item = ProjectRules.Item(c.text, time = System.currentTimeMillis())
+            val np = when (c.kind) { "task" -> p.copy(tasks = p.tasks + item); "milestone" -> p.copy(milestones = p.milestones + item); else -> p.copy(notes = p.notes + item) }
+            if (projects.put(np)) ok(s(te, "Added the ${c.kind} to ${p.name}.", "${p.name}కి ${c.kind} చేర్చాను.")) else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        }
+        is Command.ProjectTaskDone -> project(c.project, te) { p ->
+            val hit = p.tasks.firstOrNull { !it.done && it.text.equals(c.task, true) } ?: p.tasks.firstOrNull { !it.done && it.text.contains(c.task, true) }
+            if (hit == null) fail(s(te, "I couldn't find an open task \"${c.task}\" in ${p.name}.", "${p.name}లో ఆ టాస్క్ లేదు."))
+            else if (projects.put(p.copy(tasks = p.tasks.map { if (it === hit) it.copy(done = true) else it })))
+                ok(s(te, "Marked \"${hit.text}\" done. ", "\"${hit.text}\" పూర్తయింది. ") + ProjectRules.report(projects.all().first { it.name == p.name }, java.time.LocalDate.now(), te))
+            else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        }
+        is Command.ProjectDeadline -> project(c.project, te) { p ->
+            val d = ProjectRules.parseDate(c.date, java.time.LocalDate.now())
+            if (d == null) fail(s(te, "I didn't understand the date \"${c.date}\". Say it like \"20 December\".", "తేదీ అర్థం కాలేదు."))
+            else if (projects.put(p.copy(deadline = d.toString()))) ok(s(te, "${p.name} deadline set to $d.", "${p.name} గడువు $d."))
+            else fail(s(te, "Couldn't save it.", "సేవ్ కాలేదు."))
+        }
+        is Command.ProjectReport -> {
+            val all = projects.all()
+            if (c.project == null) ok(all.joinToString(" ") { ProjectRules.report(it, java.time.LocalDate.now(), te) })
+            else project(c.project, te) { p -> ok(ProjectRules.report(p, java.time.LocalDate.now(), te)) }
+        }
+        // ----- Feature 07: public GitHub info -----
+        is Command.DevStatus -> {
+            val repo = prefs.devRepo
+            ok(withContext(Dispatchers.IO) { DevClient().status(repo, c.what) }, verified = false)
+        }
         else -> fail(s(te, "I can't do that yet.", "అది ఇంకా చేయలేను."))
     }
 
-    /** Filled in by the projects feature (Feature 08). */
-    var projectsSummary: () -> List<String> = { emptyList() }
+    val projects = ProjectStore(ctx)
+    private fun projectsSummary(): List<String> = projects.all().map { ProjectRules.line(it, java.time.LocalDate.now()) }
+
+    private fun project(name: String, te: Boolean, block: (ProjectRules.Project) -> ActionResult): ActionResult {
+        val p = ProjectRules.find(name, projects.all()) ?: return fail(s(te,
+            "I don't have a project called \"$name\". Your projects: ${projects.all().joinToString(", ") { it.name }}. Say \"create project $name\" to add it.",
+            "\"$name\" ప్రాజెక్ట్ లేదు."))
+        return block(p)
+    }
 
     private suspend fun files(te: Boolean, block: (FileManager) -> ActionResult): ActionResult {
         val fm = FileManager.open(ctx, prefs.filesFolder) ?: return fail(s(te,

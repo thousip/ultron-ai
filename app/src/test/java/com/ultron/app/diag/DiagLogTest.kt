@@ -24,6 +24,10 @@ class DiagLogTest {
         assertEquals("otp [number] call [number] mail [email]", DiagLog.redact("otp 482913 call +91 98765 43210 mail a.b@c.com"))
     }
 
+    @Test fun wordsThatContainKeyPrefixesStay() {
+        assertEquals("task-scheduler-failed in desk-management-app", DiagLog.redact("task-scheduler-failed in desk-management-app"))
+    }
+
     @Test fun keepsHttpCodesAndShortNumbers() {
         assertEquals("HTTP 503 after 2 tries, 1.5 s", DiagLog.redact("HTTP 503 after 2 tries, 1.5 s"))
     }

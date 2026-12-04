@@ -258,6 +258,15 @@ fun SettingsScreen(
         Item(if (ui.phoneControl) "Voice phone control: ON · tap to turn off" else "Voice phone control: OFF · tap to turn on", onClick = { vm.setPhoneControl(!ui.phoneControl) })
         if (ui.phoneControl && !ui.screenEnabled) Item("Turn on \"ULTRON screen reader\" in Accessibility", onClick = onOpenAccessibility)
 
+        Section("Coding partner")
+        Info("Say \"build status\", \"latest commit\", \"open issues\", \"watch the build\" — ULTRON reads PUBLIC GitHub info for the " +
+            "repository below (no token is stored in the app). \"Explain this error …\" / \"write tests for …\" use Cloud AI (only that text). " +
+            "\"Claude task: …\" saves the task in the ULTRON project and opens the share sheet so you can send it to Claude.")
+        var repoText by remember(ui.devRepo) { mutableStateOf(ui.devRepo) }
+        OutlinedTextField(value = repoText, onValueChange = { repoText = it.trim() }, singleLine = true,
+            label = { Text("GitHub repository (owner/name)") }, modifier = Modifier.fillMaxWidth())
+        if (repoText != ui.devRepo) Chip("Save repository", false) { vm.setDevRepo(repoText) }
+
         Section("Files · optional")
         Info("ULTRON's file manager works ONLY inside one folder you pick (no storage permission). Say: \"find the file budget\", " +
             "\"create a note called ideas saying …\", \"read / summarize the file …\", \"rename file … to …\", \"organize my files\", " +

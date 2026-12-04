@@ -80,6 +80,23 @@ sealed interface Command {
     data object FilesOrganize : Command
     data object FileReport : Command
 
+    // ----- AI project manager (Feature 08): local project memory -----
+    data class ProjectAdd(val name: String) : Command
+    data object ProjectList : Command
+    /** [kind] = note, task or milestone. */
+    data class ProjectItem(val project: String, val kind: String, val text: String) : Command
+    data class ProjectTaskDone(val project: String, val task: String) : Command
+    data class ProjectDeadline(val project: String, val date: String) : Command
+    data class ProjectReport(val project: String? = null) : Command
+
+    // ----- AI coding partner (Feature 07): public GitHub info, no token in the app -----
+    data class DevStatus(val what: DevWhat) : Command
+    data object DevWatchBuild : Command
+    /** Ask Cloud AI as a debugging/coding helper (only this text is sent). */
+    data class DevAsk(val text: String) : Command
+    /** Save a task for Claude Code and open Android's share sheet with it. */
+    data class DevTask(val text: String) : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }
@@ -88,6 +105,7 @@ enum class NavOp(val label: String) {
     BACK("Back"), HOME("Home"), RECENTS("Recent apps"), NOTIFICATIONS("Notifications"), QUICK_SETTINGS("Quick settings"),
     SCROLL_DOWN("Scroll down"), SCROLL_UP("Scroll up"), LOCK("Lock screen"), SCREENSHOT("Screenshot"),
 }
+enum class DevWhat(val label: String) { BUILD("latest build"), COMMIT("latest commit"), ISSUES("open issues"), PULLS("open pull requests") }
 enum class VolumeOp { UP, DOWN, MUTE, UNMUTE, MAX, SET }
 enum class SettingsPage(val label: String) {
     MAIN("Settings"), WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DISPLAY("Display"), SOUND("Sound"), BATTERY("Battery"),
