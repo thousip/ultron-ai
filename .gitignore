@@ -1,0 +1,50 @@
+# ===== Secrets: never commit =====
+.env
+.env.*
+*.env
+secrets.properties
+local.properties
+google-services.json
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+keystore.properties
+*api_key*
+*apikey*
+*token*
+
+# ===== Third-party research: keep outside this repo =====
+research/
+*_dex/
+*_out/
+JARVIS_SOURCE/
+rox*/
+*.dex
+*.apk
+*.apkm
+*.aab
+*.smali
+
+# ===== Large models / downloads =====
+*.zip
+models/
+vosk-model*/
+
+# ===== Android / Gradle build output =====
+.gradle/
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# ===== IDE / OS =====
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
