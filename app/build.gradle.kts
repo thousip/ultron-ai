@@ -25,8 +25,10 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.5.$ciRunNumber"   // 0.5 = M4 optional Gemini cloud AI
+        versionName = "0.6.$ciRunNumber"   // 0.6 = M5 offline wake word
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
+        // Vosk ships native code; keep only phone CPUs (the target phone is ARM64) to keep the APK small.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -67,6 +69,9 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
+    // M5 wake word, fully offline. "@aar" as recommended by Vosk; JNA added explicitly for that reason.
+    implementation("com.alphacephei:vosk-android:${libs.versions.vosk.get()}@aar")
+    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }

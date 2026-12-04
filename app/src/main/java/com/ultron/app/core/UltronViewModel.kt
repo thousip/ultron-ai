@@ -19,6 +19,10 @@ import com.ultron.app.brain.CompanionBrain
 import com.ultron.app.cloud.GeminiClient
 import com.ultron.app.cloud.GeminiRequest
 import com.ultron.app.cloud.SecretStore
+import com.ultron.app.wake.WakeBus
+import com.ultron.app.wake.WakeModel
+import com.ultron.app.wake.WakeService
+import com.ultron.app.wake.WakeWord
 import com.ultron.app.character.CharacterRepository
 import com.ultron.app.character.ToonFilter
 import com.ultron.app.conversation.ConversationStore
@@ -45,10 +49,12 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val actions = ActionExecutor(app)
     private val secrets = SecretStore(app)
     private val gemini = GeminiClient()
+    private val wakeModel = WakeModel(app)
     private val _ui = MutableStateFlow(
         UiState(
             muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech,
-            cloudAi = prefs.cloudAi && secrets.hasKey(), hasGeminiKey = secrets.hasKey(), geminiModel = prefs.geminiModel, selectedId = prefs.selectedCharacter,
+            cloudAi = prefs.cloudAi && secrets.hasKey(), hasGeminiKey = secrets.hasKey(), geminiModel = prefs.geminiModel,
+            wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
             animIntensity = prefs.animIntensity, animSpeed = prefs.animSpeed,
         ),
     )
@@ -68,16 +74,29 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         override fun onPartial(text: String) = _ui.update { it.copy(partial = text) }
         override fun onFinal(text: String) {
             _ui.update { it.copy(listening = false, partial = "", level = 0f) }
+            WakeBus.requestResume()
             handleUserText(text)
         }
         override fun onError(message: String, code: Int) {
             _ui.update { it.copy(listening = false, partial = "", level = 0f) }
+            WakeBus.requestResume()
             showMood(CharacterState.ERROR, 2500)
             showMessage(message)
         }
     })
 
     init {
+        viewModelScope.launch { WakeBus.status.collect { st -> _ui.update { it.copy(wakeStatus = st) } } }
+        viewModelScope.launch { WakeBus.running.collect { r -> _ui.update { it.copy(wakeRunning = r) } } }
+        // "Sonu" heard: start normal listening (the service has already freed the microphone).
+        viewModelScope.launch {
+            WakeBus.wakes.collect {
+                val s = _ui.value
+                if (!s.listening && hasMic()) { delay(300); micTap() } else WakeBus.requestResume()
+            }
+        }
+        // Restart the wake word at app start if you left it on (allowed: ULTRON is on screen now).
+        if (prefs.wakeEnabled && wakeModel.ready() && hasMic()) startWakeService()
         viewModelScope.launch {
             val msgs = withContext(Dispatchers.IO) { history.load() }
             _ui.update { it.copy(messages = msgs) }
@@ -112,6 +131,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             s.listening -> {
                 speechIn.stop()
                 _ui.update { it.copy(listening = false, partial = "", level = 0f, state = CharacterState.IDLE) }
+                WakeBus.requestResume()
             }
             else -> {
                 if (s.speaking) speechOut.stop()
@@ -270,6 +290,72 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- M5 wake word ----------
+    private fun hasMic() = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun startWakeService() {
+        val app = getApplication<Application>()
+        val i = android.content.Intent(app, WakeService::class.java).putExtra(WakeService.EXTRA_SCREEN_ONLY, prefs.wakeScreenOnly)
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(app, i)
+        } catch (e: Exception) {
+            showMessage("Android didn't allow the wake word to start: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun stopWakeService() {
+        val app = getApplication<Application>()
+        app.stopService(android.content.Intent(app, WakeService::class.java))
+    }
+
+    fun setWake(on: Boolean) {
+        if (on) {
+            if (!wakeModel.ready()) return showMessage("Download the wake model first.")
+            if (!hasMic()) {
+                retryAfterPermission = { setWake(true) }
+                _ui.update { it.copy(permissionRequest = android.Manifest.permission.RECORD_AUDIO) }
+                return
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                getApplication<Application>().checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                !askedNotifications
+            ) {
+                askedNotifications = true
+                retryAfterPermission = { setWake(true) }
+                _ui.update { it.copy(permissionRequest = android.Manifest.permission.POST_NOTIFICATIONS) }
+                return
+            }
+        }
+        prefs.wakeEnabled = on
+        _ui.update { it.copy(wakeEnabled = on) }
+        if (on) startWakeService() else stopWakeService()
+    }
+    private var askedNotifications = false
+
+    fun setWakeScreenOnly(only: Boolean) {
+        prefs.wakeScreenOnly = only
+        _ui.update { it.copy(wakeScreenOnly = only) }
+        if (_ui.value.wakeEnabled) { stopWakeService(); viewModelScope.launch { delay(400); startWakeService() } }
+    }
+
+    fun downloadWakeModel() {
+        if (_ui.value.wakeDownload >= 0) return
+        _ui.update { it.copy(wakeDownload = 0) }
+        viewModelScope.launch {
+            val err = wakeModel.download { p -> _ui.update { it.copy(wakeDownload = p) } }
+            _ui.update { it.copy(wakeDownload = -1, wakeModelReady = wakeModel.ready()) }
+            showMessage(err?.let { "Wake model: $it." } ?: "Wake model installed and checked ✓")
+        }
+    }
+
+    fun deleteWakeModel() {
+        setWake(false)
+        wakeModel.delete()
+        _ui.update { it.copy(wakeModelReady = false) }
+        showMessage("Wake model deleted.")
+    }
+
     // ---------- M3 phone actions ----------
     private var retryAfterPermission: (() -> Unit)? = null
 
@@ -331,10 +417,15 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Result of an Android permission request started by the home screen. */
     fun onPermissionResult(granted: Boolean) {
+        val asked = _ui.value.permissionRequest
         _ui.update { it.copy(permissionRequest = null) }
+        // Notifications are optional for the wake word: continue without them.
+        if (!granted && asked == android.Manifest.permission.POST_NOTIFICATIONS) {
+            val r = retryAfterPermission; retryAfterPermission = null; r?.invoke(); return
+        }
         val retry = retryAfterPermission
         retryAfterPermission = null
-        if (granted) retry?.invoke() else showMessage("Without that permission, I can only use numbers you say aloud.")
+        if (granted) retry?.invoke() else showMessage("Permission not given, so that feature stays off. You can allow it later in Android Settings.")
     }
 
     fun clearConversation() {

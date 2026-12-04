@@ -36,4 +36,11 @@ class Prefs(context: Context) {
     var geminiModel: String
         get() = p.getString("gemini_model", null) ?: com.ultron.app.cloud.GeminiRequest.DEFAULT_MODEL
         set(v) = p.edit().putString("gemini_model", v).apply()
+    /** M5: wake word "Sonu". OFF by default. */
+    var wakeEnabled: Boolean
+        get() = p.getBoolean("wake_enabled", false)
+        set(v) = p.edit().putBoolean("wake_enabled", v).apply()
+    var wakeScreenOnly: Boolean
+        get() = p.getBoolean("wake_screen_only", true)
+        set(v) = p.edit().putBoolean("wake_screen_only", v).apply()
 }

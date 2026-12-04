@@ -126,7 +126,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
         )
 
-        TopBar(ui.state.label, ui.onlineSpeech, ui.cloudAi, Modifier.align(Alignment.TopCenter))
+        TopBar(ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, Modifier.align(Alignment.TopCenter))
 
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
@@ -176,6 +176,10 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onDeleteGeminiKey = { vm.deleteGeminiKey() },
                 onGeminiModel = { vm.setGeminiModel(it) },
                 onTestGemini = { vm.testGemini() },
+                onWake = { vm.setWake(it) },
+                onWakeScreenOnly = { vm.setWakeScreenOnly(it) },
+                onDownloadWake = { vm.downloadWakeModel() },
+                onDeleteWake = { vm.deleteWakeModel() },
                 onClose = { vm.openSettings(false) },
             )
         }
@@ -265,7 +269,7 @@ private fun PanelColumn(ids: List<PanelId>, device: DeviceInfo, onOpen: (PanelId
 }
 
 @Composable
-private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, modifier: Modifier = Modifier) {
+private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, wake: Boolean, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -278,6 +282,8 @@ private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, 
         if (onlineSpeech) Chip("● Online speech", Color(0xFFFFB300)) else Chip("● On-device", Color(0xFF4CAF50))
         // Truthful cloud label (decision D4): visible whenever Gemini may be used.
         if (cloudAi) { Spacer(Modifier.width(6.dp)); Chip("☁ Cloud AI", Color(0xFFFFB300)) }
+        // Wake word listening (on-device). Android also shows its own mic indicator.
+        if (wake) { Spacer(Modifier.width(6.dp)); Chip("👂 Sonu", UltronColors.Red) }
     }
 }
 

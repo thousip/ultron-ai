@@ -79,6 +79,13 @@ data class UiState(
     val hasGeminiKey: Boolean = false,
     val geminiModel: String = com.ultron.app.cloud.GeminiRequest.DEFAULT_MODEL,
     val cloudBusy: Boolean = false,
+    // M5 wake word "Sonu" (offline Vosk). OFF by default.
+    val wakeEnabled: Boolean = false,
+    val wakeRunning: Boolean = false,
+    val wakeScreenOnly: Boolean = true,
+    val wakeModelReady: Boolean = false,
+    val wakeDownload: Int = -1,          // -1 = not downloading, else 0..100
+    val wakeStatus: String = "Off",
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),

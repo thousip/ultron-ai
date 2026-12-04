@@ -41,6 +41,7 @@ import com.ultron.app.core.CharacterState
 import com.ultron.app.core.UiState
 import com.ultron.app.core.VoiceLang
 import com.ultron.app.ui.theme.UltronColors
+import com.ultron.app.wake.WakeWord
 
 @Composable
 fun SettingsScreen(
@@ -58,8 +59,13 @@ fun SettingsScreen(
     onDeleteGeminiKey: () -> Unit,
     onGeminiModel: (String) -> Unit,
     onTestGemini: () -> Unit,
+    onWake: (Boolean) -> Unit,
+    onWakeScreenOnly: (Boolean) -> Unit,
+    onDownloadWake: () -> Unit,
+    onDeleteWake: () -> Unit,
     onClose: () -> Unit,
 ) {
+    var askWakeDownload by remember { mutableStateOf(false) }
     var askOnline by remember { mutableStateOf(false) }
     var askCloud by remember { mutableStateOf(false) }
     var askDeleteKey by remember { mutableStateOf(false) }
@@ -97,6 +103,24 @@ fun SettingsScreen(
         Item("Run voice check", onClick = onVoiceCheck)
         ui.voiceCheck.forEach { Info("• $it") }
         Item("Download on-device speech model (${ui.lang.label})", onClick = onDownloadModel)
+
+        Section("Wake word \"Sonu\" · optional")
+        Info("OFF by default. Listens on this phone only with the free offline Vosk model; audio is never stored or sent. " +
+            "Android shows a notification while it listens. It pauses when the screen is off (unless you change that), below 15 % battery " +
+            "and while ULTRON is already listening. Note: the offline model has no word \"Sonu\", so it listens for the sound \"so-noo\" said on its own.")
+        when {
+            ui.wakeDownload >= 0 -> Info("Downloading wake model… ${ui.wakeDownload}%")
+            !ui.wakeModelReady -> Item("Download wake model (${WakeWord.MODEL_MB} MB, once)", onClick = { askWakeDownload = true })
+            else -> {
+                Item(if (ui.wakeEnabled) "Wake word: ON · tap to turn off" else "Wake word: OFF · tap to turn on", onClick = { onWake(!ui.wakeEnabled) })
+                if (ui.wakeEnabled) Info("Status: ${ui.wakeStatus}")
+                Item(
+                    if (ui.wakeScreenOnly) "Listen only while the screen is on: YES (saves battery)" else "Listen only while the screen is on: NO (uses more battery)",
+                    onClick = { onWakeScreenOnly(!ui.wakeScreenOnly) },
+                )
+                Chip("Delete wake model", false) { onDeleteWake() }
+            }
+        }
 
         Section("Cloud AI (Gemini) · optional")
         Info("OFF by default. When ON, only questions ULTRON can't answer offline are sent to Google Gemini, as TEXT only: " +
@@ -174,6 +198,15 @@ fun SettingsScreen(
             },
             confirmButton = { TextButton(onClick = { onOnlineSpeech(true); askOnline = false }) { Text("Allow", color = UltronColors.Red) } },
             dismissButton = { TextButton(onClick = { askOnline = false }) { Text("Keep off") } },
+        )
+    }
+    if (askWakeDownload) {
+        AlertDialog(
+            onDismissRequest = { askWakeDownload = false },
+            title = { Text("Download wake model?") },
+            text = { Text("ULTRON will download the free Vosk English (India) model (about ${WakeWord.MODEL_MB} MB) from alphacephei.com, check it, and keep it in its private storage. Wi-Fi is recommended.") },
+            confirmButton = { TextButton(onClick = { onDownloadWake(); askWakeDownload = false }) { Text("Download", color = UltronColors.Red) } },
+            dismissButton = { TextButton(onClick = { askWakeDownload = false }) { Text("Cancel") } },
         )
     }
     if (askCloud) {

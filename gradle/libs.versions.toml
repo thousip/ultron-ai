@@ -7,6 +7,8 @@ activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
 junit = "4.13.2"
+vosk = "0.3.75"      # offline wake word (M5), Apache-2.0
+jna = "5.18.1"       # required by vosk-android
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
