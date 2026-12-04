@@ -52,6 +52,25 @@ jobs:
           ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
+      # Static analysis: Android lint. Report-only for now (pre-existing findings are being reviewed);
+      # the report is uploaded and its error/warning counts are shown in the build summary.
+      - name: Android lint (report)
+        id: lint
+        continue-on-error: true
+        env:
+          ULTRON_KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
+          ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
+        run: gradle lintDebug
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 30
+
       - name: Name the APK
         run: |
           mkdir -p out
@@ -71,8 +90,14 @@ jobs:
           CERT=$("$BT/apksigner" verify --print-certs out/*.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')
           {
             echo "## ULTRON build ${GITHUB_RUN_NUMBER} ✅"
-            echo "- APK: \`ULTRON-v0.0.${GITHUB_RUN_NUMBER}.apk\` (download **ultron-apk** under Artifacts)"
+            echo "- APK: \`ULTRON-build${GITHUB_RUN_NUMBER}.apk\` (download **ultron-apk** under Artifacts)"
             echo "- Signing: ${SIGNING}"
             echo "- Certificate SHA-256 starts with: \`${CERT:0:8}\` (ULTRON key = \`9a3fe9c9\`)"
             echo "- Commit: ${GITHUB_SHA::7}"
+            X=app/build/reports/lint-results-debug.xml
+            if [ -f "$X" ]; then
+              echo "- Lint: $(grep -c 'severity="Error"' $X) errors, $(grep -c 'severity="Warning"' $X) warnings (artifact **lint-report**)"
+            else
+              echo "- Lint: no report (lint step outcome: ${{ steps.lint.outcome }})"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
