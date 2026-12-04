@@ -4,9 +4,11 @@
      SET_ALARM     - lets ULTRON ask the Clock app to set alarms/timers (no prompt; you confirm alarms in ULTRON).
      INTERNET      - only for optional Cloud AI (Gemini, OFF by default, M4). Nothing else goes online.
      FOREGROUND_SERVICE(_MICROPHONE), POST_NOTIFICATIONS - only for the optional "Sonu" wake word (M5, OFF by default).
+     PACKAGE_USAGE_STATS - Recent apps panel (M7); YOU allow "Usage access" in Android settings.
      READ_CONTACTS - asked only when you say "call <name>" / "message <name>" (M8). Never uploaded.
      <queries> lets ULTRON list launcher apps and find speech / text-to-speech services. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
@@ -15,6 +17,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <queries>
         <intent>
@@ -51,5 +54,16 @@
             android:name=".wake.WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- M7 Alerts panel: works only after YOU allow Notification access. Kept in memory; OTPs/banking hidden. -->
+        <service
+            android:name=".panels.NotifListener"
+            android:exported="true"
+            android:label="ULTRON alerts panel"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

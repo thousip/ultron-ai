@@ -20,6 +20,10 @@ import com.ultron.app.cloud.GeminiClient
 import com.ultron.app.cloud.GeminiRequest
 import com.ultron.app.cloud.SecretStore
 import com.ultron.app.memory.MemoryRules
+import com.ultron.app.panels.NotifListener
+import com.ultron.app.panels.PanelSource
+import com.ultron.app.panels.TaskItem
+import com.ultron.app.panels.TaskStore
 import com.ultron.app.wake.WakeBus
 import com.ultron.app.wake.WakeModel
 import com.ultron.app.wake.WakeService
@@ -51,6 +55,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val secrets = SecretStore(app)
     private val gemini = GeminiClient()
     private val wakeModel = WakeModel(app)
+    private val panels = PanelSource(app)
+    private val taskStore = TaskStore(app)
     private val _ui = MutableStateFlow(
         UiState(
             muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech,
@@ -97,6 +103,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         refreshMemories()
+        viewModelScope.launch { NotifListener.items.collect { n -> _ui.update { it.copy(notifs = n) } } }
+        viewModelScope.launch { NotifListener.connected.collect { refreshPanels() } }
         // Restart the wake word at app start if you left it on (allowed: ULTRON is on screen now).
         if (prefs.wakeEnabled && wakeModel.ready() && hasMic()) startWakeService()
         viewModelScope.launch {
@@ -109,6 +117,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 val info = withContext(Dispatchers.IO) { readDevice(getApplication()) }
                 _ui.update { it.copy(device = info) }
+                refreshPanels()
                 delay(30_000)
             }
         }
@@ -116,8 +125,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- screens ----------
     fun setState(s: CharacterState) { moodJob?.cancel(); _ui.update { it.copy(state = s, cue = AnimCue(it.cue.seq + 1)) } }
-    fun togglePanels() = _ui.update { it.copy(panelsOpen = !it.panelsOpen) }
-    fun expandPanel(p: PanelId?) = _ui.update { it.copy(expandedPanel = p) }
+    fun togglePanels() { _ui.update { it.copy(panelsOpen = !it.panelsOpen) }; refreshPanels() }
+    fun expandPanel(p: PanelId?) { _ui.update { it.copy(expandedPanel = p) }; if (p != null) refreshPanels() }
     fun openSettings(open: Boolean) = _ui.update { it.copy(settingsOpen = open) }
     fun openStudio(open: Boolean) = _ui.update {
         it.copy(studioOpen = open, settingsOpen = false, studioPreview = if (open) it.layers else null)
@@ -401,6 +410,38 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- M7 real panels ----------
+    /** Re-reads access state, recent apps, tasks and the next alarm. Cheap; called every 30 s and when panels open. */
+    fun refreshPanels() {
+        viewModelScope.launch {
+            val notif = panels.notificationAccess()
+            val usage = panels.usageAccess()
+            val (apps, tasks, alarm) = withContext(Dispatchers.IO) {
+                Triple(try { panels.recentApps() } catch (_: Exception) { emptyList() }, taskStore.all(), panels.nextAlarm())
+            }
+            _ui.update { it.copy(notifAccess = notif, usageAccess = usage, recentApps = apps, tasks = tasks, nextAlarm = alarm) }
+        }
+    }
+
+    private fun recordTask(cmd: Command, r: com.ultron.app.actions.ActionResult) {
+        val now = System.currentTimeMillis()
+        val t = when (cmd) {
+            is Command.Alarm -> TaskItem(now, "alarm", "Alarm ${actions.timeText(cmd.hour, cmd.minute)}", now, verified = r.verified)
+            is Command.Timer -> TaskItem(now, "timer", "Timer", now, endsAt = now + cmd.seconds * 1000L)
+            is Command.CalendarAdd -> TaskItem(now, "event", "Calendar: ${cmd.title.ifBlank { "new event" }} (check it was saved)", now)
+            else -> return
+        }
+        viewModelScope.launch { withContext(Dispatchers.IO) { taskStore.add(t) }; refreshPanels() }
+    }
+
+    fun openAppFromPanel(pkg: String) {
+        if (com.ultron.app.actions.SafetyGate.isFinancePackage(pkg)) return showMessage("Banking and payment apps are blocked.")
+        if (!panels.openNotification(pkg)) showMessage("Couldn't open that app.")
+    }
+    fun openNotificationAccess() { if (!panels.openNotificationAccess()) showMessage("Couldn't open Android settings.") }
+    fun openUsageAccess() { if (!panels.openUsageAccess()) showMessage("Couldn't open Android settings.") }
+    fun openAppInfo() { if (!panels.openAppInfo()) showMessage("Couldn't open App info.") }
+
     // ---------- M3 phone actions ----------
     private var retryAfterPermission: (() -> Unit)? = null
 
@@ -440,8 +481,10 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun execute(cmd: Command, te: Boolean, lastAnswer: String?, contact: Contact?, question: Boolean = false) {
-        _ui.update { it.copy(state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1)) }
+        _ui.update { it.copy(state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1), progress = Confirm.working(cmd)) }
         val r = actions.run(cmd, te, lastAnswer, contact)
+        _ui.update { it.copy(progress = null, lastAction = r) }
+        if (r.success) recordTask(cmd, r)
         refreshMemories()
         respond(
             r.message, te, if (r.success) CharacterState.SUCCESS else CharacterState.ERROR,

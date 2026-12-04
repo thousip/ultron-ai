@@ -88,6 +88,15 @@ data class UiState(
     val wakeStatus: String = "Off",
     // M6 local memory (on this phone only)
     val memories: List<com.ultron.app.memory.MemoryItem> = emptyList(),
+    // M7 real panels
+    val notifAccess: Boolean = false,
+    val notifs: List<com.ultron.app.panels.NotifItem> = emptyList(),
+    val usageAccess: Boolean = false,
+    val recentApps: List<Pair<String, String>> = emptyList(),
+    val tasks: List<com.ultron.app.panels.TaskItem> = emptyList(),
+    val nextAlarm: String? = null,
+    val progress: String? = null,                                  // what ULTRON is doing right now
+    val lastAction: com.ultron.app.actions.ActionResult? = null,   // honest result of the last action
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),

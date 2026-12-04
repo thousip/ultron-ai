@@ -33,4 +33,26 @@ object Confirm {
             "Everything you asked ULTRON to remember is deleted from this phone. This can't be undone."
         else -> (if (te) "ఇది చేయనా" else "Do this") to c.toString()
     }
+
+    /** Progress text while an action runs (Status panel). */
+    fun working(c: Command): String = when (c) {
+        is Command.OpenApp -> "Opening ${c.name}…"
+        is Command.Torch -> "Switching the flashlight…"
+        is Command.Volume -> "Changing the volume…"
+        is Command.Alarm -> "Setting the alarm and checking it…"
+        is Command.Timer -> "Starting a timer…"
+        is Command.OpenSettings -> "Opening ${c.page.label} settings…"
+        is Command.Status -> "Reading phone status…"
+        is Command.Search -> "Opening search…"
+        is Command.CalendarAdd, Command.CalendarOpen -> "Opening the calendar…"
+        Command.CopyLastReply -> "Copying…"
+        Command.ReadClipboard -> "Reading the clipboard…"
+        Command.ShareLastReply -> "Opening share…"
+        is Command.Call -> "Opening the dialer…"
+        is Command.Message -> "Preparing the message…"
+        is Command.Remember -> "Saving to memory…"
+        Command.ListMemories -> "Reading memory…"
+        is Command.Forget, Command.ForgetAll -> "Deleting memories…"
+        is Command.Blocked -> "Blocked"
+    }
 }

@@ -54,10 +54,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ultron.app.core.CharacterState
-import com.ultron.app.core.DeviceInfo
+import com.ultron.app.core.UiState
 import com.ultron.app.core.PanelId
 import com.ultron.app.core.Role
 import com.ultron.app.core.UltronViewModel
@@ -74,6 +75,11 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
     val context = LocalContext.current
     var explainMic by remember { mutableStateOf(false) }
     var memoryOpen by remember { mutableStateOf(false) }
+    // Coming back from Android settings (e.g. after allowing access): re-read the panels.
+    LifecycleResumeEffect(Unit) {
+        vm.refreshPanels()
+        onPauseOrDispose { }
+    }
     var micBlocked by remember { mutableStateOf(false) }
 
     // Microphone permission: asked only when you tap 🎙, after explaining why.
@@ -134,11 +140,11 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
             enter = fadeIn() + slideInHorizontally { -it }, exit = fadeOut() + slideOutHorizontally { -it },
-        ) { PanelColumn(listOf(PanelId.APPS, PanelId.TASKS), ui.device) { vm.expandPanel(it) } }
+        ) { PanelColumn(listOf(PanelId.APPS, PanelId.TASKS), ui) { vm.expandPanel(it) } }
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterEnd),
             enter = fadeIn() + slideInHorizontally { it }, exit = fadeOut() + slideOutHorizontally { it },
-        ) { PanelColumn(listOf(PanelId.NOTIFICATIONS, PanelId.PROGRESS), ui.device) { vm.expandPanel(it) } }
+        ) { PanelColumn(listOf(PanelId.NOTIFICATIONS, PanelId.PROGRESS), ui) { vm.expandPanel(it) } }
 
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding(),
@@ -154,7 +160,12 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         }
 
         ui.message?.let { MessageBanner(it, Modifier.align(Alignment.TopCenter)) }
-        ui.expandedPanel?.let { PanelDetail(it, ui.device) { vm.expandPanel(null) } }
+        ui.expandedPanel?.let {
+            PanelDetail(
+                it, ui, onOpenApp = { pkg -> vm.openAppFromPanel(pkg) }, onAllowNotifications = { vm.openNotificationAccess() },
+                onAllowUsage = { vm.openUsageAccess() }, onAppInfo = { vm.openAppInfo() }, onClose = { vm.expandPanel(null) },
+            )
+        }
 
         if (ui.chatOpen) {
             ConversationScreen(
@@ -272,9 +283,10 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
 }
 
 @Composable
-private fun PanelColumn(ids: List<PanelId>, device: DeviceInfo, onOpen: (PanelId) -> Unit) {
+private fun PanelColumn(ids: List<PanelId>, ui: UiState, onOpen: (PanelId) -> Unit) {
+    val now = rememberNow()
     Column(Modifier.width(118.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ids.forEach { id -> PanelCard(id, panelLines(id, device), onClick = { onOpen(id) }) }
+        ids.forEach { id -> PanelCard(id, panelLines(id, ui, now), onClick = { onOpen(id) }) }
     }
 }
 
