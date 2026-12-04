@@ -42,6 +42,16 @@ object Reminders {
         DiagLog.add(DiagLog.Cat.SYSTEM, "Reminders rescheduled: $ok of ${list.size}")
     }
 
+    /** Feature 20: an agent's report when it CHANGED (quiet channel, no sound). */
+    fun notifyAgent(ctx: Context, agentId: Int, title: String, text: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel("agents", "Agents", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(ctx, 8, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(5000 + agentId % 1000, Notification.Builder(ctx, "agents").setSmallIcon(android.R.drawable.ic_menu_info_details)
+            .setContentTitle("ULTRON · $title").setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true).setContentIntent(open).build())
+    }
+
     fun notify(ctx: Context, id: Long, text: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel(CH, "Reminders", NotificationManager.IMPORTANCE_HIGH))

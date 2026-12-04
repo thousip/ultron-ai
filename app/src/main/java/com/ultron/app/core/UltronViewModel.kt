@@ -121,7 +121,15 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         override fun onStatus(message: String) = showMessage(message)
     })
 
+    // Feature 20 (declared before init: Kotlin runs initializers in order)
+    private val agents = com.ultron.app.agents.AgentScheduler()
+    private var agentLoop: Job? = null
+
     init {
+        // Feature 20: agents that were running when ULTRON was last closed start again (fresh run counts).
+        prefs.agentKeys.mapNotNull { k -> com.ultron.app.agents.AgentScheduler.CATALOGUE.firstOrNull { it.key == k } }
+            .forEach { agents.start(it, System.currentTimeMillis() + 60_000) }
+        if (agents.active().isNotEmpty()) ensureAgentLoop()
         viewModelScope.launch { WakeBus.status.collect { st -> _ui.update { it.copy(wakeStatus = st) } } }
         viewModelScope.launch { WakeBus.running.collect { r -> _ui.update { it.copy(wakeRunning = r) } } }
         // "Sonu" heard: start normal listening (the service has already freed the microphone).
@@ -312,6 +320,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     is Command.SuggestReply -> suggestReply(cmd.who, userTe)
                     is Command.CameraLook -> cameraLook(cmd.question, userTe)
+                    is Command.AgentStart -> agentStart(cmd.name, userTe)
+                    is Command.AgentStop -> agentStop(cmd.name, userTe)
+                    Command.AgentStopAll -> { val n = agents.cancelAll(System.currentTimeMillis()); saveAgents()
+                        respond(if (userTe) "$n ఏజెంట్లు ఆపేశాను." else "Stopped $n agent${if (n == 1) "" else "s"}.", userTe, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE) }
+                    Command.AgentStatus -> agentStatus(userTe)
+                    Command.AgentLog -> respond(agents.log().take(6).joinToString(". ") { "${it.agent}: ${it.text}" }.ifEmpty { "The agent log is empty." },
+                        false, CharacterState.EXPLAINING, ReplyCategory.INFO)
                     is Command.Compose -> compose(cmd, userTe)
                     is Command.Translate -> translate(cmd, userTe)
                     is Command.DevAsk -> devAsk(cmd.text, userTe)
@@ -808,6 +823,62 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Feature 20: agents (fixed, read-only; run while ULTRON's process is alive) ----------
+
+    private fun agentStart(name: String, te: Boolean) {
+        val spec = com.ultron.app.agents.AgentScheduler.find(name) ?: return respond(
+            "I don't have a \"$name\" agent. Available: " + com.ultron.app.agents.AgentScheduler.CATALOGUE.joinToString(", ") { it.name } + ".",
+            false, CharacterState.EXPLAINING, ReplyCategory.ACTION_FAILED)
+        val (a, err) = agents.start(spec, System.currentTimeMillis())
+        if (a == null) return respond(err ?: "Couldn't start it.", false, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+        saveAgents(); ensureAgentLoop()
+        respond("Started the ${spec.name}: every ${spec.everyMs / 60_000} minutes, at most ${spec.maxRuns} times. It only reads and reports. " +
+            "It runs while ULTRON is open or in recent apps; Android may pause it in the background. Say \"stop all agents\" to end it.",
+            false, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
+    }
+
+    private fun agentStop(name: String, te: Boolean) {
+        val spec = com.ultron.app.agents.AgentScheduler.find(name)
+        val ok = spec != null && agents.cancel(spec.key, System.currentTimeMillis())
+        saveAgents()
+        respond(if (ok) "Stopped the ${spec!!.name}." else "No running agent called \"$name\".", false,
+            if (ok) CharacterState.SUCCESS else CharacterState.EXPLAINING, if (ok) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED)
+    }
+
+    private fun agentStatus(te: Boolean) {
+        val now = System.currentTimeMillis()
+        val act = agents.active()
+        respond(if (act.isEmpty()) "No agents are running. Available: " + com.ultron.app.agents.AgentScheduler.CATALOGUE.joinToString(", ") { it.name } + "."
+        else act.joinToString(". ") { a -> "${a.spec.name}: ${a.runs} of ${a.spec.maxRuns} runs, next in ${((a.nextAt - now).coerceAtLeast(0) / 60_000)} min" +
+            (a.lastResult?.let { r -> ", last: ${r.take(60)}" } ?: "") } + ".", false, CharacterState.EXPLAINING, ReplyCategory.INFO)
+    }
+
+    private fun saveAgents() { prefs.agentKeys = agents.active().map { it.spec.key }.toSet() }
+
+    private fun ensureAgentLoop() {
+        if (agentLoop?.isActive == true) return
+        agentLoop = viewModelScope.launch {
+            val last = mutableMapOf<Int, String>()
+            while (agents.active().isNotEmpty()) {
+                for (a in agents.due(System.currentTimeMillis())) {
+                    val r = withTimeoutOrNull(30_000) { actions.run(a.spec.command, false, null) }
+                    val text = r?.message ?: "timed out"
+                    val after = agents.report(a.id, r?.success == true, text, System.currentTimeMillis())
+                    DiagLog.add(DiagLog.Cat.SYSTEM, "Agent ${a.spec.key}: ${if (r?.success == true) "ok" else "failed"}")
+                    if (r?.success == true && last[a.id] != text) {
+                        last[a.id] = text
+                        addMessage(ChatMessage(Role.ULTRON, "🤖 ${a.spec.name}: $text", System.currentTimeMillis(), false))
+                        if (!WakeBus.appVisible) com.ultron.app.features.Reminders.notifyAgent(getApplication(), a.id, a.spec.name, text)
+                    }
+                    if (after?.state == com.ultron.app.agents.AgentScheduler.State.FAILED)
+                        addMessage(ChatMessage(Role.ULTRON, "🤖 ${a.spec.name} stopped after repeated failures: $text", System.currentTimeMillis(), false))
+                }
+                saveAgents()
+                delay(15_000)
+            }
+        }
+    }
+
     // ---------- Feature 11: camera vision (per-photo consent) ----------
     private fun photoDir() = java.io.File(getApplication<Application>().cacheDir, "photos").apply { mkdirs() }
 
@@ -1023,6 +1094,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         listenAfterSpeech = false
         chainJob?.cancel(); chainJob = null
         buildWatch?.cancel(); buildWatch = null
+        if (agents.cancelAll(System.currentTimeMillis()) > 0) { saveAgents(); DiagLog.add(DiagLog.Cat.SYSTEM, "Stop: agents cancelled") }
         speechOut.stop()
         speechIn.stop()
         _ui.update { it.copy(listening = false, partial = "", level = 0f, chainRunning = false, progress = null, state = CharacterState.IDLE) }

@@ -93,4 +93,8 @@ class Prefs(context: Context) {
     var securitySnapshot: String
         get() = p.getString("security_snapshot", "") ?: ""
         set(v) = p.edit().putString("security_snapshot", v).apply()
+    /** Feature 20: agents that were running (restarted when ULTRON opens). */
+    var agentKeys: Set<String>
+        get() = p.getStringSet("agent_keys", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("agent_keys", v).apply()
 }

@@ -298,3 +298,19 @@ object GuardRouter {
         return null
     }
 }
+
+/** Phrases for agents (Feature 20). */
+object AgentRouter {
+    fun parse(t: String): Command? {
+        if (Regex("^(?:stop|cancel|end) all (?:the )?agents$").matches(t)) return Command.AgentStopAll
+        if (Regex("^(?:list|show)(?: my| the| all)? agents$|^agent status$|^(?:which|what) agents are running$").matches(t)) return Command.AgentStatus
+        if (Regex("^(?:show |read )?(?:the )?agent (?:log|history)$").matches(t)) return Command.AgentLog
+        Regex("^(?:start|run|turn on) (?:the )?(.+?) agent$|^start (?:the )?agent (.+)$|^start (?:the )?(.+? (?:watcher|reporter|briefing))$").find(t)?.let {
+            return Command.AgentStart(it.groupValues.drop(1).first { g -> g.isNotEmpty() }.trim())
+        }
+        Regex("^(?:stop|cancel|turn off) (?:the )?(.+?) agent$|^(?:stop|cancel) (?:the )?agent (.+)$|^(?:stop|cancel) (?:the )?(.+? (?:watcher|reporter|briefing))$").find(t)?.let {
+            return Command.AgentStop(it.groupValues.drop(1).first { g -> g.isNotEmpty() }.trim())
+        }
+        return null
+    }
+}

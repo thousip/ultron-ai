@@ -108,6 +108,7 @@ object Confirm {
         Command.SecurityCheck -> "Checking ULTRON's access…"
         is Command.LinkCheck -> "Checking the link…"
         Command.SecurityTips -> "Safety tips…"
+        is Command.AgentStart, is Command.AgentStop, Command.AgentStopAll, Command.AgentStatus, Command.AgentLog -> "Agents…"
         else -> "Working…"
     }
 }

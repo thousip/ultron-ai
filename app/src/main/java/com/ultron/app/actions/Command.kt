@@ -133,6 +133,13 @@ sealed interface Command {
     data class LinkCheck(val url: String?) : Command
     data object SecurityTips : Command
 
+    // ----- Multi-agent orchestration (Feature 20): fixed read-only agents -----
+    data class AgentStart(val name: String) : Command
+    data class AgentStop(val name: String) : Command
+    data object AgentStopAll : Command
+    data object AgentStatus : Command
+    data object AgentLog : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }
