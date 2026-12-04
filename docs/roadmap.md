@@ -4,7 +4,7 @@ Each milestone is small. **A milestone is only "done" after the GitHub build is 
 
 | # | Milestone | Done when (tested on the phone) | Status |
 |---|---|---|---|
-| M0 | Build pipeline + "Hello ULTRON" APK + fixed signing key | The APK installs and opens; a second build installs **as an update** | 🔨 In progress |
+| M0 | Build pipeline + "Hello ULTRON" APK + fixed signing key | The APK installs and opens; a second build installs **as an update** | 🔨 Build ✅ verified · waiting for your phone test |
 | M1 | Character home screen: idle breathing and blinking, plus distinct listening / thinking / speaking looks | Smooth on your phone with your own image | ⏳ |
 | M2 | Push-to-talk voice: speech to text → spoken reply → mouth movement | English works; Telugu checked and the result written down | ⏳ |
 | M3 | Offline command router + safe actions: open app, settings, alarm, timer, torch, volume, web search, device status | Each action reports a true, verified result | ⏳ |

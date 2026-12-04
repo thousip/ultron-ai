@@ -65,11 +65,14 @@ jobs:
           path: out/*.apk
           retention-days: 30
 
-      - name: Build summary
+      - name: Build summary (with real signature check)
         run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          CERT=$("$BT/apksigner" verify --print-certs out/*.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')
           {
             echo "## ULTRON build ${GITHUB_RUN_NUMBER} ✅"
             echo "- APK: \`ULTRON-v0.0.${GITHUB_RUN_NUMBER}.apk\` (download **ultron-apk** under Artifacts)"
             echo "- Signing: ${SIGNING}"
+            echo "- Certificate SHA-256 starts with: \`${CERT:0:8}\` (ULTRON key = \`9a3fe9c9\`)"
             echo "- Commit: ${GITHUB_SHA::7}"
           } >> "$GITHUB_STEP_SUMMARY"
