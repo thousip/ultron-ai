@@ -1,188 +1,111 @@
 # ULTRON: Project summary
 
-*Last updated: 2026-12-04. This is a one-page overview of everything in `docs/`. The linked files have the full detail.*
+*Last updated: 2026-12-04. This is a one-page overview; the linked files have the full detail.*
 
 ## 1. What ULTRON is ([README](../README.md))
 
-ULTRON is a personal AI companion and Android launcher, built with **Kotlin + Jetpack Compose**.
+ULTRON is a friendly personal AI companion and optional Android launcher, built with **Kotlin + Jetpack Compose**.
 
 **Features**
-- Local wake word **"Sonu"**
-- Friendly personality that speaks **English and Telugu**
-- Your anime character as the face and home screen:
-  - **Idle mode:** the character alone, blinking and breathing
-  - **Active mode:** 4 panels for apps, tasks, notifications and progress
-- Voice conversation
-- Phone control
-- Screen awareness, only with your consent
+- Wake word **"Sonu"**, detected on the phone only, plus push-to-talk
+- Speaks **English and Telugu**
+- Your anime character in the centre:
+  - **Idle:** breathing and blinking
+  - **Listening, thinking and speaking:** each has its own distinct look
+  - **Active:** four panels (recent apps, tasks, notifications, progress)
+- Phone help: apps, settings, alarms, timers, torch, volume, search, device status
+- Calls and messages, always with your confirmation
+- Notifications
 - Local memory
-- Eventually the default Home app
+- Screen awareness, only with your consent
 
 **Budget:** ₹0
-
-**Ground rules**
-1. ULTRON never claims an action succeeded unless it actually did.
-2. Sensitive actions always need your confirmation.
-3. Wake-word audio stays on the phone.
-4. No code is copied from the reference apps.
-5. Free and open-source tools first.
 
 ## 2. Current progress
 
 | Area | Status |
 |---|---|
-| Environment inspection | ✅ Done |
-| Reference app analysis (Jarvis, Rox) | ✅ Done (by reading code only, not run) |
-| Architecture proposal | ✅ Written, **waiting for your approval** |
-| Roadmap | ✅ Written |
-| GitHub repo (private) | ✅ `thousip/ultron-ai` |
-| App code | ⏳ Not started (on purpose) |
+| Research, architecture, roadmap, permissions docs | ✅ Done |
+| Decisions D1–D10 | ✅ Agreed ([decisions.md](decisions.md)) |
+| GitHub repo | ✅ **Public**: `thousip/ultron-ai` |
+| **M0** build pipeline + Hello ULTRON | 🔨 In progress |
+| M1–M11 | ⏳ Not started |
 | On-phone testing | ⏳ None yet |
 
-## 3. Environment ([research-findings §1](research-findings.md))
+## 3. Environment ([research-findings](research-findings.md))
 
 | Item | Value |
 |---|---|
-| Phone | OPPO CPH2823, ColorOS, **Android 16 (SDK 36)**, aarch64, MediaTek |
-| RAM | About 3.5 GB, already under heavy use (tight) |
-| Dev setup | Termux + Ubuntu 26.04 (proot) + Claude Code |
-| Available | Java 21, git, gh, Python, Node, jadx |
-| Missing | Android SDK, Gradle, Kotlin compiler, adb |
-| Phone storage | Readable from Ubuntu at `/sdcard` |
+| Phone | OPPO CPH2823 (ColorOS), **Android 16 / SDK 36**, about 3.5 GB RAM |
+| Dev setup | Termux + Ubuntu (proot) + Claude Code + git + gh |
+| Builds | No Android SDK on the phone, so **all builds run on GitHub Actions** |
 
-## 4. Research findings ([research-findings §3–6](research-findings.md))
+## 4. Research in short
 
-**Jarvis**
-- How it works:
-  1. The Android speech recognizer turns your voice into text.
-  2. Gemini, given a strict JSON format, turns the text into a plan.
-  3. An action executor carries out the plan (20 action types).
-  4. Each action returns a result (`success` + message), which is saved to a log database.
-- Its AI is locked to the original developer's Firebase project, so **we can't reuse it**.
-- Good ideas to rebuild:
-  - Structured plans
-  - Honest per-action results
-  - Opening the dialler or SMS app instead of calling or sending directly
-- It has no Telugu.
-- Its folder of decompiled code in Downloads was incomplete. I decompiled the app again from the APK.
+- **Jarvis**
+  - Good patterns to rebuild: structured AI plans, honest results for each action, and opening the dialler or SMS app instead of acting directly.
+  - Its AI is locked to the original developer's Firebase project.
+- **Rox**
+  - Good pattern to rebuild: the **Vosk** wake word running in a microphone foreground service. Its brain is a remote web app.
+- **Licensing:** neither app licenses its own code, so we copy **ideas only**.
 
-**Rox**
-- Wake word:
-  - **Vosk** (offline, Apache-2.0) in a microphone foreground service
-  - 16 kHz audio
-  - Vosk only listens for a short list of wake phrases
-  - Skips quiet audio
-  - Waits 3 s after each detection and allows at most 5 per minute
-- Its brain is a remote web app, so **we can't reuse it**.
-- It has an accessibility service, a notification listener, and a blocklist of payment apps (a good idea to copy).
-
-**Licensing**
-- Neither app includes a licence for its own code. That means all rights are reserved.
-- So we study their ideas only. All ULTRON code is written fresh.
-- No third-party code, APKs or decompiled files are in this repository.
-
-## 5. Proposed architecture ([architecture](architecture.md))
+## 5. Architecture ([architecture](architecture.md))
 
 ```
-Compose UI (character + 4 panels + settings + memory viewer)
+Compose UI (character + 4 panels + settings + memory)
         │
 UltronViewModel: Idle → Listening → Thinking → Speaking
-   │        │          │          │         │
- voice    brain     actions    memory    panels
-          router +  + safety   Room +    notifications,
-          optional             DataStore recent apps
-          free LLM
+   │        │           │          │         │
+ voice    brain       actions    memory    panels
+          offline     + safety   on the
+          router +    gate       phone
+          optional
+          Gemini
 wakeword: Vosk foreground service ("Sonu"), on the phone only
 ```
 
-**Key design points**
-- An **offline command router** handles simple commands with no internet. The LLM is optional and only for chat.
-- Every action returns `ActionResult(success, message)`. ULTRON speaks from that real result.
-- Confirmation tiers:
-  - Safe actions run immediately.
-  - Sensitive ones need your "yes".
-  - Payment apps are blocked.
-- Memory stays on the phone, and you can view and delete it.
+## 6. Key decisions ([decisions](decisions.md))
 
-## 6. Technical decisions ([decisions](decisions.md))
-
-**Agreed**
-- Reference apps are for research only. No code is copied.
-- Kotlin + Compose, budget ₹0, wake word processed only on the phone.
-- Confirmation for sensitive actions, and honest action results.
-- The project is shared through a private GitHub repo.
-
-**Open, waiting for your answer**
-
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | Where to build the app | **GitHub Actions (free)**. Phone RAM is too tight for Gradle. A fixed signing key is kept in GitHub secrets. |
-| D2 | Wake word | **"Sonu"**, detected on the phone with Vosk; tested early at M1.5; openWakeWord as backup |
-| D3 | Character art format | **Layered PNGs** (base, eyes ×3, mouth ×3). Starting from one image is OK. |
-| D4 | AI brain | **Optional Gemini free tier** from M4. Key stays on the phone; ULTRON works offline without it. |
-
-**Status: PROPOSED, waiting for your approval.** The pros and cons are in [decisions.md](decisions.md).
+| # | Decision |
+|---|---|
+| D1 | GitHub Actions builds; fixed signing key kept in GitHub secrets plus your backup; never committed |
+| D2 | Wake word is exactly **"Sonu"**; Vosk tested early; never changed silently |
+| D3 | Layered character art (start with one image) |
+| D4 | Gemini is optional, **off by default**, with a visible indicator; offline stays useful |
+| D5 | Repo stays **public**; no secrets or private info |
+| D6 | Your character art is picked in the app and **not stored in the repo** |
+| D7 | Cloud AI receives **only the current request text**; never audio, history, notifications or other personal data |
+| D8 | API key is typed into the app and stored encrypted on the phone |
 
 ## 7. Android 16 limits ([android16-permissions](android16-permissions.md))
 
-- **Wake word in the background**
-  - Needs a microphone foreground service.
-  - The service can only start **while ULTRON is on screen**.
-  - Since Android 15 it **can't start at boot**. Planned workaround: ULTRON as the Home app appears at boot, so it can start the service then.
-- **Accessibility and notification access**
-  - Apps you install yourself need *Allow restricted settings* turned on first.
-- **Screen capture**
-  - You must give consent every session, and a status-bar indicator shows while it runs.
-- **Running apps**
-  - Android can't list other apps' running processes. ULTRON can only see recently used apps (Usage access).
-- **ColorOS**
-  - You must manually allow background activity and auto-launch.
-- **Other Android 16 requirements**
-  - Target SDK 36
-  - Edge-to-edge display is mandatory
-  - Predictive back gesture
+- **Wake word in the background:** needs a microphone foreground service. It can only start while ULTRON is visible, and it can't start at boot (Android 15+).
+- **Accessibility and notification access:** need *Allow restricted settings* first, because you install the app yourself.
+- **Screen capture:** consent every session.
+- **Running apps:** can't be listed; ULTRON shows **recently used** apps instead.
+- **ColorOS:** you must manually allow background activity and auto-launch.
 
 ## 8. Roadmap ([roadmap](roadmap.md))
 
-| # | Milestone | Done when (tested on the phone) |
-|---|---|---|
-| M0 | Build pipeline + "Hello ULTRON" | The APK installs and opens |
-| M1 | Animated character home screen | It blinks and breathes smoothly |
-| M1.5 | Early "Sonu" wake-word test (proposed) | We know if Vosk detects "Sonu" |
-| M2 | Push-to-talk voice + spoken reply | English works; Telugu checked |
-| M3 | Offline router + 8 safe actions | True results reported |
-| M4 | Personality through the optional free LLM | Natural chat with an offline fallback |
-| M5a–c | "Sonu" wake word: screen on → screen off → battery | Reliability measured |
-| M6 | Local memory | Survives a restart |
-| M7 | Active mode with 4 panels | Real data shown |
-| M8 | Calls and messages with confirmation | Nothing sent without "yes" |
-| M9 | Screen awareness (accessibility) | Reads the current screen |
-| M10 | Launcher mode + wake word at boot | ULTRON is the default Home app |
+| M0 | M1 | M2 | M3 | M4 | M5 |
+|---|---|---|---|---|---|
+| Build + Hello | Character | Voice | Safe actions | Optional Gemini | "Sonu" test |
 
-## 9. Risks
+| M6 | M7 | M8 | M9 | M10 | M11 |
+|---|---|---|---|---|---|
+| Background wake word | Memory | 4 panels | Calls, messages, notifications | Screen awareness | Launcher |
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| "sonu" missing from Vosk's vocabulary | The wake word may not work | Test early (M1.5). Fallbacks that keep "Sonu": similar spellings, another model, or a custom openWakeWord model |
-| New signing key on every build | Updates fail; you'd have to uninstall | A fixed signing key stored in GitHub secrets (M0) |
-| Free-tier AI may use your chat text | Privacy | Warning in the app, an on/off switch, never send private data |
-| ColorOS kills the background service | No wake word with the screen off | Battery and auto-launch settings, a persistent notification; test at M5b |
-| Battery drain from always-on listening | Phone usability | Skip silent audio, measure at M5c |
-| Telugu speech recognition or voice output unavailable | Weaker Telugu support | Check at M2; fall back to typed or English replies |
-| Phone RAM too small for local builds | Can't build on the phone | GitHub Actions (D1) |
-| Free LLM limits change | Chat stops working | The offline router keeps core commands working |
-| Accessibility restrictions | Screen features blocked | Clear setup guide; feature stays optional |
-| Copyright on the anime character | Can't publish the app | Personal use only |
+## 9. Top risks
 
-## 10. Next recommended milestone: **M0**
+| Risk | Mitigation |
+|---|---|
+| "Sonu" not detected reliably by Vosk | M5 test; similar spellings, another model, custom on-device model; push-to-talk fallback |
+| ColorOS stops the background service | Settings guide; test at M6; launcher mode |
+| Telugu voice support missing | Check at M2; Telugu text fallback |
+| Lost signing key | Backup instructions (M0) |
+| Free-tier AI privacy | Off by default; request text only |
+| Copyright on character art | Art stays on the phone (D6) |
 
-**Prerequisite:** your approval of D1–D4.
+## 10. Next step
 
-**Full plan:** [M0-plan.md](M0-plan.md)
-
-**Steps**
-1. Create a minimal Kotlin + Compose project (target SDK 36, no permissions).
-2. Add a GitHub Actions workflow that builds a debug APK for free.
-3. Create a fixed signing key and store it in GitHub secrets.
-4. Download the APK from the GitHub Actions page on your phone and install it.
-5. **Done when:** "Hello ULTRON" opens, and a second build installs as an update.
+**M0.** Create the minimal app and the free build workflow, set up the signing key, then you install the APK. See [M0-plan.md](M0-plan.md).

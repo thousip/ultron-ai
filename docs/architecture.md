@@ -49,3 +49,14 @@ ultron/
   docs/
   .github/workflows/build.yml   (if we build with GitHub Actions)
 ```
+
+## Privacy and data rules (from D6–D8)
+
+| Data | Where it lives | Sent to the cloud? |
+|---|---|---|
+| Microphone / wake-word audio | Processed in memory, never stored | **Never** |
+| Your character art | App-private storage (picked with Photo Picker) | Never; also **not in the repo** |
+| Memory, conversation history | Room database on the phone | **Never** |
+| Notifications, contacts, screen text | Read only when needed, on the phone | **Never** |
+| Current request text | — | Only if **you** switched Cloud AI on (shown by an indicator) |
+| Gemini API key | Encrypted on the phone | Only to Google, as the key itself |

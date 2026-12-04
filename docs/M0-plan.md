@@ -1,32 +1,23 @@
-# M0 plan: minimal app + free GitHub Actions build
+# M0: Build pipeline + Hello ULTRON
 
-> **Status: PLANNED. Not started.** Waiting for approval of D1–D4 in [decisions.md](decisions.md).
+> **Status: IN PROGRESS.** It's done only when the build is green **and** you've installed the APK and an update on your phone.
 
 ## Goal
 
-A tiny Kotlin + Compose app that shows **"Hello ULTRON"**. GitHub Actions builds it, and you install it on your phone.
+A tiny Kotlin + Compose app showing **"Hello ULTRON"**. GitHub Actions builds it for free, and it's signed with a fixed key, so later versions install as updates.
 
-**Done when:**
-1. You push to GitHub.
-2. The build passes ✅.
-3. You download the APK and install it.
-4. It opens and shows "Hello ULTRON".
-5. **A second build installs as an update** (no uninstall needed).
-
-## What I'll create (small, beginner-readable)
+## Files
 
 ```
-ultron/
-  settings.gradle.kts            project name + modules
-  build.gradle.kts               plugin versions
-  gradle.properties              build settings
-  gradle/libs.versions.toml      all library versions in one place
-  app/
-    build.gradle.kts             app settings (package, SDK levels, signing)
-    src/main/AndroidManifest.xml
-    src/main/java/com/ultron/app/MainActivity.kt   about 30 lines: "Hello ULTRON"
-    src/main/res/values/strings.xml                app name "ULTRON"
-  .github/workflows/build.yml    the free build pipeline
+settings.gradle.kts            project name + modules
+build.gradle.kts               plugin versions (top level)
+gradle.properties              build settings
+gradle/libs.versions.toml      all versions in one place
+app/build.gradle.kts           app settings + signing (reads secrets from environment variables only)
+app/src/main/AndroidManifest.xml
+app/src/main/java/com/ultron/app/MainActivity.kt
+app/src/main/res/values/strings.xml, themes.xml
+.github/workflows/build.yml    the free build pipeline
 ```
 
 ## App settings
@@ -34,57 +25,38 @@ ultron/
 | Setting | Value |
 |---|---|
 | Package | `com.ultron.app` |
-| minSdk | 26 (Android 8). Keeps the code simple; your phone is SDK 36. |
-| targetSdk / compileSdk | **36** (Android 16) |
-| UI | Jetpack Compose + Material 3, edge-to-edge |
-| Language | Kotlin |
+| minSdk / targetSdk / compileSdk | 26 / **36** / **36** |
+| Versions (stable, checked 2026-12-04) | Android Gradle Plugin 9.5.3 · Kotlin 2.4.21 · Compose BOM 2026.12.00 · Gradle 9.9.3 · JDK 21 |
 | Permissions | **None** in M0 |
-| Versions | The latest stable Android Gradle Plugin, Kotlin and Compose at build time. They're pinned in `libs.versions.toml`, and I'll only call them working after the first green build. |
 
-## Build pipeline (`.github/workflows/build.yml`)
+## Build pipeline
 
-**Runs when:**
-- you push to `main`, or
-- you tap **"Run workflow"** on GitHub. That button works from your phone browser.
+- **Runs when:** you push to `main`, or you tap **Actions → Build ULTRON APK → Run workflow** in your phone browser.
+- **Steps:**
+  1. Set up JDK 21 and Gradle.
+  2. Restore the signing key from GitHub secrets, if they're set.
+  3. `gradle assembleDebug`
+  4. Upload **`ultron-apk`**, kept for 30 days.
+- **If the secrets are missing:** the build still works, but uses a temporary key. The build summary shows a warning.
 
-**Steps:**
-1. Check out the code.
-2. Set up Java 17.
-3. Set up the Android SDK (already on GitHub's build servers) and Gradle, with caching so later builds are faster.
-4. Restore the signing key from GitHub secrets (see below).
-5. Build the APK with `gradle assembleDebug`.
-6. Upload `ultron-debug.apk` as a downloadable file, kept for 30 days.
+## Signing key (fixed, so updates install)
 
-**Cost:** ₹0. It uses the 2,000 free minutes a month that private repos get.
-
-## Fixed signing key (so updates install over the old app)
-
-These are your steps, done once. I'll guide you through each command when we get there.
-
-1. **On the phone,** run `keytool` (included with your Java) to create `ultron-debug.keystore`. Keep it **outside** the repo; `.gitignore` already blocks `*.keystore`.
-2. Convert the key to text (base64).
-3. Add it as **GitHub repo secrets**, either with `gh secret set` (I run it, and the value never shows in chat) or in Settings → Secrets → Actions:
+1. I create the key **on your phone** with `keytool`, with a strong random password. It's saved **outside the repo** in `~/ultron-secrets/` (only Ubuntu's root user can read it).
+2. I upload it to GitHub secrets with `gh secret set`. The value is never printed.
    - `ULTRON_KEYSTORE_B64`
    - `ULTRON_KEYSTORE_PASSWORD`
-4. Back up the keystore file somewhere safe. **If you lose it, the next update means uninstalling ULTRON** (and losing its data).
+   - `ULTRON_KEY_ALIAS`
+3. **Your backup (important):** copy `~/ultron-secrets/` to a private place you control (for example your own Google Drive, **not** this repo). I'll give you one command for this.
+   - If the key is lost, the next update means uninstalling ULTRON and losing its data.
 
-## How you'll install each build (on the phone)
+## How you install each build
 
-1. Open `github.com/thousip/ultron-ai` → **Actions**, then open the latest ✅ run.
-2. Under **Artifacts**, tap **ultron-debug** to download the zip.
-3. Open the zip in your file manager and tap `ultron-debug.apk`.
-4. Allow "Install unknown apps" for your file manager or browser (one time).
+1. Open **github.com/thousip/ultron-ai/actions** and tap the latest run with a ✅.
+2. Scroll to **Artifacts** and tap **ultron-apk** to download the zip.
+3. Open the zip and tap `ULTRON-*.apk` → **Install**. The first time, allow "Install unknown apps" for your browser or file manager.
 
-## What I'll test, and what I can't
+## Test checklist (you, on the phone)
 
-| Check | Who / how |
-|---|---|
-| The build passes on GitHub | Me, by reading the Actions result with `gh run view` |
-| The APK installs and opens on your phone | **You.** I can't test on your phone. |
-| Updating over the old app works | **You**, with a second build |
-
-## After M0
-
-**M1:** the animated character home screen.
-
-**M1.5 (proposed):** a quick early test of whether Vosk can detect "Sonu".
+- [ ] The APK installs
+- [ ] ULTRON opens and shows "Hello ULTRON" with build info
+- [ ] A second build installs **as an update** (no "App not installed" error)

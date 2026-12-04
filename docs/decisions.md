@@ -2,102 +2,44 @@
 
 ## Fixed requirements (these don't change)
 
-- A friendly companion personality
+- A friendly companion, not a robotic command terminal
 - Wake word **"Sonu"**, detected **on the phone only**
-- An anime character as the interface
-- **Four active panels**
+- An anime character in the centre, plus **four active panels**
 - **English + Telugu**
 - **₹0** initial budget
+- Kotlin + Jetpack Compose
 
 ## Agreed
 
-| Date | Decision |
-|---|---|
-| 2026-12-04 | Jarvis and Rox are reference material only. No copying of their code. |
-| 2026-12-04 | Kotlin + Jetpack Compose. Budget ₹0. Wake word processed only on the phone. |
-| 2026-12-04 | Sensitive actions always need your confirmation. Actions report real results. |
-| 2026-12-04 | The project is shared through the private GitHub repo `thousip/ultron-ai`. |
+| Date | # | Decision |
+|---|---|---|
+| 2026-12-04 | — | Jarvis and Rox are reference material only. No copying of their code. |
+| 2026-12-04 | — | Sensitive actions need confirmation. Actions report verified results only. |
+| 2026-12-04 | — | Payments, banking, OTPs and passwords are **blocked**. |
+| 2026-12-04 | **D1** | **GitHub Actions builds the APK.** Free (public repos get unlimited standard build minutes). A fixed signing key lives in **GitHub secrets** and an off-repo backup; keys and passwords are **never committed**. |
+| 2026-12-04 | **D2** | **Wake word is exactly "Sonu".** Vosk is tested early (M5). If it's unreliable, we look at a custom on-device model. **It's never changed silently.** Push-to-talk is always available. |
+| 2026-12-04 | **D3** | **Layered character art.** Start with one image; later add eye and mouth layers for blinking and lip movement. |
+| 2026-12-04 | **D4** | **Gemini is optional, off by default, and must be switched on by you.** A visible "Cloud AI" indicator shows when it's on. Offline mode stays useful. |
+| 2026-12-04 | **D5** | **Repository stays public** at `github.com/thousip/ultron-ai` unless you ask to change it. No secrets or private information are ever committed. |
 
-## Proposed: waiting for your approval
+## Extra decisions that follow from the above
 
-> **Status: PROPOSED.** Nothing is built until you reply "approved" (or tell me what to change).
+| # | Decision | Why |
+|---|---|---|
+| **D6** | **Your character art is NOT stored in the public repo.** You pick the image(s) in the app (Android Photo Picker, no storage permission needed). They're copied into ULTRON's private storage. The repo has only a neutral placeholder. | The art may be copyrighted or personal, and the repo is public. |
+| **D7** | **What cloud AI may receive:** only the **text of the request you just made**, after you switched cloud AI on. **Never** sent: microphone audio, wake-word audio, conversation history, memory, notifications, contacts, screen contents, OTPs or passwords. Future exceptions need a separate per-feature switch and your approval. | Your D4 privacy rule |
+| **D8** | **The Gemini API key is typed into ULTRON's settings** and stored encrypted on the phone. It's never in the repo, never in an APK, never in logs. | No secrets in a public repo |
+| **D9** | **Milestones follow your 12-step order** (M0–M11 in [roadmap.md](roadmap.md)). | Your plan |
+| **D10** | **Build artifacts:** the APK from a public repo can be downloaded by any logged-in GitHub user. It contains no secrets or personal data, so this is acceptable. | Public repo |
 
-### D1: Build the APK with **GitHub Actions**
+## Contradictions and risks found during review
 
-GitHub's own servers build the app for free. You download the APK on your phone and install it.
-
-**Advantages**
-- Your phone's 3.5 GB of RAM isn't enough for Gradle + Compose. GitHub's build servers have 16 GB.
-- Free: private repos get **2,000 build minutes a month**. One build takes about 5–10 minutes, so that's roughly 200+ builds.
-- Every build is the same, recorded and repeatable. If a build fails, its log shows on the GitHub website, so you don't need to copy anything from the terminal.
-- Nothing extra to install on the phone. No Android SDK, which would take several GB.
-
-**Disadvantages**
-- Each change takes about 5–10 minutes before you can test it. Phone builds would be faster, if they worked at all.
-- Needs internet.
-- You download the APK from the GitHub website. It arrives as a `.zip` that you extract first.
-- Each build uses a new random signing key by default, so updating the app would fail. **Fix (part of M0):** create your own fixed signing key once and store it as a GitHub secret. It never goes into the repo.
-
-### D2: Wake word stays **"Sonu"**, detected on the phone with Vosk
-
-The wake word stays **"Sonu"**, as you require. Detection uses **Vosk**, which works offline and is free.
-
-**Advantages**
-- Free, open source (Apache-2.0), works offline, and no audio leaves the phone.
-- Rox already shows this approach works on Android: a microphone foreground service at 16 kHz with a short list of allowed words.
-- The same model can later help with offline commands.
-
-**Disadvantages and risks**
-- **Vosk can only listen for words in its vocabulary.** "sonu" may be missing.
-  - The Indian-English model is our best chance.
-  - If it's missing, we test similar-sounding spellings ("sonu", "sono", "so new") **that you still say as "Sonu"**.
-- Short two-syllable words cause more false triggers.
-  - Mitigations: skip quiet audio, a 3 s wait after each detection, a limit on triggers per minute, and an optional "say it twice" mode.
-- The model download adds about 40–50 MB.
-- Always-on listening uses battery. We measure it at M5c.
-
-**Backup plan, only if Vosk fails the test:** train a custom **"Sonu"** model with **openWakeWord** (open source, free on Google Colab). The wake word is still "Sonu" and still detected on the phone. We'd only consider "Hey Sonu" if you choose it.
-
-**Review change:** the wake word is the **biggest unknown**, so I propose testing it **earlier**. A small test (**M1.5**) comes right after M1, before we build the rest.
-
-### D3: Character art as **layered PNGs** (starting from one image is OK)
-
-**Recommended:** a set of transparent PNG files, all the **same size and aligned**:
-
-| Layer | Files |
-|---|---|
-| Body / face (without eyes and mouth) | `base.png` |
-| Eyes | `eyes_open.png`, `eyes_half.png`, `eyes_closed.png` |
-| Mouth | `mouth_closed.png`, `mouth_small.png`, `mouth_open.png` |
-| Optional | `blush.png`, `glow.png` |
-
-**Advantages**
-- Real blinking and lip movement while speaking, all done with Compose itself (no extra animation library needed).
-- Small files that animate smoothly on your phone.
-- Easy to add expressions later (happy, thinking).
-
-**Disadvantages**
-- The art has to be split into layers. You could use a free app like Ibis Paint X, or I can explain how.
-- If the layers don't line up, the face looks "jumpy".
-
-**If you only have one image:** M1 can still work, with breathing (gentle scaling), floating, glow and a speaking pulse. We add real blinking once the layers exist.
-
-**Note:** if the character belongs to someone else (from an anime), it's fine for personal use. Don't publish the app with it.
-
-### D4: Free AI brain: **optional Gemini API free tier**, from M4
-
-**Advantages**
-- ₹0 with a free key from Google AI Studio. It understands **English and Telugu** well.
-- It gives ULTRON a natural, friendly personality: jokes, encouragement.
-- **Optional:** the offline command router still handles "open YouTube", "set timer" and so on without it.
-
-**Disadvantages and risks**
-- Needs internet. What you say (as **text**) is sent to Google. **Wake-word audio never is.**
-- **On the free tier, Google may use the text you send to improve its products.** So don't say private things (passwords, bank details) to the chat AI. ULTRON will show a warning and let you turn the AI off.
-- Free limits (requests per minute and per day) can change at any time.
-- **Key safety:** you type the key into the app's Settings. It's stored only on your phone, never in GitHub.
-- **Backup:** another free-tier API, or stay offline-only.
-
-## Next step
-
-Reply **"approved"** (or tell me what to change). Then I'll mark D1–D4 as agreed and start M0 as described in [`M0-plan.md`](M0-plan.md).
+| Item | Issue | Resolution |
+|---|---|---|
+| "Running apps" panel | Android doesn't let apps list other apps' running processes | Show **recently used apps** through Usage access (you grant it) |
+| Telugu | Speech recognition and voice output for Telugu (`te-IN`) on ColorOS are unconfirmed | Check at M2. If missing, show Telugu text replies and explain. |
+| Wake word "Sonu" | May not be in Vosk's vocabulary; a short word means more false triggers | Test at M5; fallback order in [roadmap.md](roadmap.md) |
+| Screen-off wake word | ColorOS may stop background services; since Android 15 the microphone service can't start at boot | Battery and auto-launch settings; launcher mode (M11) starts it from Home; test at M6 |
+| Gemini free tier | Google may use free-tier request text to improve its products | Off by default, warning shown, only request text sent (D7) |
+| Public repo + art | Copyright and privacy | D6 |
+| Lost signing key | You'd have to uninstall, losing app data | Backup instructions in [M0-plan.md](M0-plan.md) |
