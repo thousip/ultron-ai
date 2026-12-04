@@ -98,3 +98,11 @@ ULTRON never runs shell commands, and nothing an AI writes is ever executed: Gem
 1. **M0 phone test results** and confirmation that your key is backed up (blocks marking M0 done).
 2. **Cut-out method:** ML Kit on the phone (needs Google Play services, a free proprietary library) **or** a cut-out you make yourself.
 3. **Eye and mouth layers:** real blinking and lip-sync need these images. Provide them later; the app works without them.
+
+## v0.12 stages (2026-12-04)
+
+The 20 features were built in stages S1, S5–S13 (one commit each; see [DEVLOG](../DEVLOG.md)). Pattern used by every feature:
+a pure-Kotlin parser (`actions/FeatureRouter.kt`) and rules file (unit-tested locally and in CI) → a `Command` → `SafetyGate`
+(SAFE / CONFIRM / BLOCKED) → `features/FeatureExecutor.kt` or the view model for steps that need the UI (camera, share sheet,
+Cloud AI). Status per feature: [audits/ULTRON-20-FEATURE-ROADMAP.md](audits/ULTRON-20-FEATURE-ROADMAP.md).
+

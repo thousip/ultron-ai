@@ -15,6 +15,7 @@
 | M8 | Confirmed call and message assistance | Nothing is sent or called without your final tap | 🔨 Built · build #16 ✅ · waiting for your phone test ([checklist](M8-test.md)) |
 | M9 | Consent-based screen awareness (accessibility) | Reads the screen only when enabled and asked; indicator visible | 🔨 Built · build #17 ✅ · waiting for your phone test ([checklist](M9-test.md)) |
 | M10 | Launcher mode, background reliability, final integration, release testing | The full test checklist passes on your phone | 🔨 Built · build #18+ ✅ · waiting for your phone test ([checklist](M10-test.md), [release notes](RELEASE.md)) |
+| v0.12 | Build-19 stabilization + **your 20 features** (F01–F20) | The [v0.12 phone checklist](PHONE-CHECKLIST-v0.12.md) passes | 🔨 Built · builds #20–#30 ✅ · lint 0 errors · waiting for your phone test ([feature status](audits/ULTRON-20-FEATURE-ROADMAP.md), [release notes](RELEASE-NOTES-v0.12.md)) |
 
 **Also built:** the character animation engine (v0.3, build #10): 1,137 verified-distinct animations, mesh animation of your own image, Studio preview and controls. Waiting for your phone test.
 

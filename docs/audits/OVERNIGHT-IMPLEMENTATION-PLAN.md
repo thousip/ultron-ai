@@ -1,6 +1,8 @@
-# Overnight implementation plan (proposed, NOT started)
+# Overnight implementation plan
 
-*Requires your approval before any application code is changed. Based on [BUILD-19-STABILIZATION-AUDIT.md](BUILD-19-STABILIZATION-AUDIT.md).*
+> **Status (2026-12-04): approved by your master prompt and carried out.** Steps 1–7 are in commit 88483c9 (build #20); the CI lint gate in 9e7a3a9 (#21); the 20 features in stages S5–S12 (builds #22–#29); docs and the v0.12 release candidate in S13 (#30). Step 5's matching rule was chosen **before** your WW-6 data (see [AUDIT-STATUS.md](AUDIT-STATUS.md)). Nothing is phone-tested yet. One deviation from §5: the workflow file was changed once, to add Android lint (no signing or secret changes).
+
+*Based on [BUILD-19-STABILIZATION-AUDIT.md](BUILD-19-STABILIZATION-AUDIT.md).*
 
 ## 1. Proposed sequence
 

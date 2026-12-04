@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.11.$ciRunNumber"  // 0.11 = M10 launcher mode + release prep (all milestones built; phone tests pending)
+        versionName = "0.12.$ciRunNumber"  // 0.12 = Build-19 stabilization + the 20 features (release candidate; phone tests pending)
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
         // Vosk ships native code; keep only 64-bit ARM (the target OPPO phone; almost all phones since 2019) to keep the APK small.
         ndk { abiFilters += listOf("arm64-v8a") }

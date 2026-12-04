@@ -87,3 +87,25 @@ Each milestone: code → local unit tests → commit → push to main → GitHub
 - Fixed during the session: memory "I'm" capitalisation; "forget what you read" was routed to memory instead of the screen; the wake listener now frees the mic when 🎙 is tapped.
 - **Not done:** any phone testing of M3–M10 (needs you); native-speaker check of Telugu phrases; Sonu detection/false-wake/battery measurements.
 
+
+## 2026-12-04: Overnight run — Build-19 stabilization + the 20 features (autonomous, per your master prompt)
+
+Recovery point: tag `build19-baseline` (384d42f). Every stage: code → local unit tests → commit → push to main → GitHub Actions (tests, build, lint) → APK certificate checked (`9a3fe9c9…`).
+
+| Stage | Commit | Build | What |
+|---|---|---|---|
+| S1 stabilization | 88483c9 | #20 ✅ | Diagnostics; Cloud AI retries/fallback/backup provider; wake sensitivity, leak fix, model check; speech language check, download progress, error texts |
+| CI lint gate | 9e7a3a9 | #21 ✅ | Android lint after the build; errors fail the build; report artifact |
+| S5 F01/02/03/17 | 79024d5 | #22 ✅ | "Yes?" after the wake word, hands-free, stop/emergency stop, phone control (accessibility), chains, routines, online-first policy |
+| S6 F04/05/13 | ea2aa7c | #23 ✅ | Notification summaries, message reading, reply suggestions, reminders (reboot-safe), lists, day plan |
+| S7 F06/10 | 583ad5e | #24 ✅ | Screen explanations; folder-scoped file manager |
+| S8 F07/08 | 82973b8 | #25 ✅ | Public-GitHub coding partner, Claude tasks via share sheet; projects (ULTRON, TaajaMandi) |
+| S9 F09/11/15/16 | 8896452 | #26 ✅ | Wikipedia research (opt-in), camera vision (per-photo consent), content studio, EN⇄TE translator |
+| S10 F12/14/18 | 21e76fe | #27 ✅ | Money notebook, missed calls + call notes, memory search/update, Keystore encryption of personal files |
+| S11 F19 | ece45c4 | #28 ✅ | Security check with change detection, offline link checker, tips |
+| S12 F20 | 7c191ae | #29 ✅ | Fixed read-only agents: scheduler, retries, log, cancellation |
+| S13 docs + RC | (this commit) | #30 | Decisions D11–D17, feature status, phone checklist, release notes, version 0.12 |
+
+- Tests: 163 pure-Kotlin tests pass locally (was 76); CI runs all 176 test methods. Lint: 0 errors, 64 warnings (44 `UseKtx` style hints).
+- Not run: offline acoustic wake-word test (Python Vosk install blocked).
+- **Not done:** any phone test of v0.12. Nothing here is called working until you test it.

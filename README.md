@@ -2,7 +2,7 @@
 
 A personal AI companion and Android launcher, built with Kotlin and Jetpack Compose.
 
-**Status:** v0.11 test release. All milestones M0–M10 are built and unit-tested; M1 and M2 are phone-approved, M3–M10 wait for phone tests. Start with `docs/RELEASE.md`.
+**Status:** v0.12 release candidate (build #30). Build-19 stabilization and all 20 features (F01–F20) are built, unit-tested and lint-clean; **none of v0.12 is phone-tested yet**. Start with `docs/PHONE-CHECKLIST-v0.12.md` and `docs/RELEASE-NOTES-v0.12.md`.
 
 ## Vision (short)
 
@@ -31,6 +31,8 @@ A personal AI companion and Android launcher, built with Kotlin and Jetpack Comp
 | `docs/IMPLEMENTATION-PLAN.md` | Code structure as built, safety levels per feature |
 | `docs/animation.md` | Character animation engine |
 | `docs/M1-test.md` … `docs/M10-test.md` | Phone test checklist for each milestone |
+| `docs/PHONE-CHECKLIST-v0.12.md` | Phone checklist for v0.12 (stabilization + 20 features) |
+| `docs/audits/ULTRON-20-FEATURE-ROADMAP.md` | The 20 features: phrases, status, honest limits |
 | `DEVLOG.md` | Dated log of what was done |
 
 ## Ground rules

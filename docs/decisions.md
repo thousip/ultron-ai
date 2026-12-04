@@ -32,6 +32,18 @@
 | **D9** | **Milestones follow your master plan (M0–M10)** in [roadmap.md](roadmap.md); build details are in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). | Your plan |
 | **D10** | **Build artifacts:** the APK from a public repo can be downloaded by any logged-in GitHub user. It contains no secrets or personal data, so this is acceptable. | Public repo |
 
+## Decisions from the 20-feature overnight run (2026-12-04)
+
+| # | Decision | Why |
+|---|---|---|
+| **D11** | **Money words in notes are allowed; money actions are not.** Reminders, list items and the money notebook may *mention* money ("pay rent", "spent 200 on food"). Paying, transferring, banking apps, OTPs, PINs, passwords and card numbers stay **blocked**. "send/transfer/pay *amount* to …" is always blocked, even without a bank word. | A secretary must be able to write "pay rent" down; ULTRON must never move money |
+| **D12** | **Personal data is encrypted on the phone.** Memory, reminders/lists, projects and the money notebook are AES-256-GCM encrypted with a key in the Android Keystore. A file that can't be decrypted is kept aside, never overwritten. | Feature 18 and the money notebook hold private data |
+| **D13** | **Agents are a fixed catalogue of read-only commands.** No shell, no AI-generated commands, nothing that calls, messages, types, pays or deletes. Retry limits with backoff, at most 5 agents, a log, and "stop"/"emergency stop" cancel them all. | Feature 20 safety requirement |
+| **D14** | **Exceptions to D7, each behind its own consent:** (a) **camera vision** sends ONE photo you just took, only after you tap *Send* in a dialog showing it (shrunk, location data removed, deleted afterwards); Gemini only. (b) **Research** sends only the spoken topic to Wikipedia, behind *Settings → Research* (off by default). (c) The **coding partner** reads PUBLIC GitHub data for the repository you set; nothing personal is sent and no token is stored in the app. | Your D7 rule: "future exceptions need a separate per-feature switch and your approval" |
+| **D15** | **Files: one folder you pick.** The file manager uses Android's folder picker (no storage permission), works only inside that folder, never deletes or overwrites, and asks before moving or renaming. | Least access |
+| **D16** | **Calls and messages: notify and suggest only.** Missed calls come from the dialer's notifications (no call-log permission); reply suggestions open your app with the text — you press Send/Call. | Your configuration item 7 |
+| **D17** | **Phone control needs two switches:** ULTRON's *Phone control* switch and Android's Accessibility setting. Banking/payment apps and password fields are refused. | Maximum control Android permits, without abuse |
+
 ## Contradictions and risks found during review
 
 | Item | Issue | Resolution |
