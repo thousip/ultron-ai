@@ -1,0 +1,6 @@
+<resources>
+    <!-- Plain platform theme; all real styling is done in Compose. -->
+    <style name="Theme.Ultron" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0B0F1A</item>
+    </style>
+</resources>

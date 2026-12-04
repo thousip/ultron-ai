@@ -1,0 +1,75 @@
+# Builds the ULTRON APK on GitHub's free servers.
+# Runs on every push to main, or manually: Actions -> "Build ULTRON APK" -> Run workflow.
+name: Build ULTRON APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.9.3"
+
+      - name: Restore the ULTRON signing key (from secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.ULTRON_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ultron.keystore"
+            echo "ULTRON_KEYSTORE_FILE=$RUNNER_TEMP/ultron.keystore" >> "$GITHUB_ENV"
+            echo "SIGNING=fixed ULTRON key" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secrets set. Using a temporary key: this APK can't update an install from another build."
+            echo "SIGNING=TEMPORARY key (secrets not set)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the APK
+        env:
+          ULTRON_KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
+          ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
+        run: gradle assembleDebug --stacktrace
+
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/ULTRON-v0.0.${GITHUB_RUN_NUMBER}.apk"
+          rm -f "$RUNNER_TEMP/ultron.keystore"
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ultron-apk
+          path: out/*.apk
+          retention-days: 30
+
+      - name: Build summary
+        run: |
+          {
+            echo "## ULTRON build ${GITHUB_RUN_NUMBER} ✅"
+            echo "- APK: \`ULTRON-v0.0.${GITHUB_RUN_NUMBER}.apk\` (download **ultron-apk** under Artifacts)"
+            echo "- Signing: ${SIGNING}"
+            echo "- Commit: ${GITHUB_SHA::7}"
+          } >> "$GITHUB_STEP_SUMMARY"

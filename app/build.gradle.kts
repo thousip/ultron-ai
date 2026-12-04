@@ -1,0 +1,63 @@
+// ULTRON app module.
+// Signing: the keystore and passwords come ONLY from environment variables
+// (set by GitHub Actions from repository secrets). Nothing secret is stored here.
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val ciCommit = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+val keystoreFile = System.getenv("ULTRON_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+
+android {
+    namespace = "com.ultron.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.ultron.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = ciRunNumber          // grows with every build, so updates install
+        versionName = "0.0.$ciRunNumber"
+        buildConfigField("String", "COMMIT", "\"$ciCommit\"")
+    }
+
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("ultron") {
+                storeFile = keystoreFile
+                storePassword = System.getenv("ULTRON_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ULTRON_KEY_ALIAS")
+                keyPassword = System.getenv("ULTRON_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Use the fixed ULTRON key when available; otherwise the temporary debug key.
+            if (keystoreFile != null) signingConfig = signingConfigs.getByName("ultron")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+    debugImplementation(libs.compose.ui.tooling)
+}
