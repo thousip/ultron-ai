@@ -10,7 +10,8 @@ object SafetyGate {
     fun level(c: Command): Level = when (c) {
         is Command.Blocked -> Level.BLOCKED
         is Command.OpenApp -> if (isFinanceName(c.name)) Level.BLOCKED else Level.SAFE
-        is Command.Alarm, is Command.Call, is Command.Message -> Level.CONFIRM
+        is Command.Alarm, is Command.Call, is Command.Message, is Command.Forget, Command.ForgetAll -> Level.CONFIRM
+        is Command.Remember -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.SAFE
         is Command.Search -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
         else -> Level.SAFE
     }

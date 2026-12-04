@@ -86,6 +86,8 @@ data class UiState(
     val wakeModelReady: Boolean = false,
     val wakeDownload: Int = -1,          // -1 = not downloading, else 0..100
     val wakeStatus: String = "Off",
+    // M6 local memory (on this phone only)
+    val memories: List<com.ultron.app.memory.MemoryItem> = emptyList(),
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),

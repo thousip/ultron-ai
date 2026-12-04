@@ -63,6 +63,7 @@ fun SettingsScreen(
     onWakeScreenOnly: (Boolean) -> Unit,
     onDownloadWake: () -> Unit,
     onDeleteWake: () -> Unit,
+    onOpenMemory: () -> Unit,
     onClose: () -> Unit,
 ) {
     var askWakeDownload by remember { mutableStateOf(false) }
@@ -156,6 +157,9 @@ fun SettingsScreen(
         )
         if (modelText != ui.geminiModel) Chip("Save model", false) { onGeminiModel(modelText) }
 
+        Section("Memory")
+        Item("View and edit memories (${ui.memories.size})", onClick = onOpenMemory)
+
         Section("Conversation")
         Item("Clear conversation history (${ui.messages.size} messages)", onClick = { askClear = true })
 
@@ -175,7 +179,7 @@ fun SettingsScreen(
             else "Speech recognition: on-device. Your voice stays on this phone.",
         )
         Info("Spoken replies use offline voices only.")
-        Info("Conversation history and characters are stored only in ULTRON's private storage.")
+        Info("Conversation history, memories and characters are stored only in ULTRON's private storage (not backed up, not sent anywhere).")
         Info("Permissions: Microphone (asked the first time you tap 🎙). Contacts (asked only when you say \"call\" or \"message\" a name).")
         Info("Phone actions run offline. Alarms, calls and messages always ask you first. ULTRON opens the dialer / SMS app; YOU press Call or Send.")
         Info("Payments, banking, OTPs and passwords are always blocked.")

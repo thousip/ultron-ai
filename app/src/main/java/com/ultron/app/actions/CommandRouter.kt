@@ -10,6 +10,7 @@ object CommandRouter {
         val t = normalise(raw)
         if (t.isEmpty()) return null
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
+        memory(t)?.let { return if (it is Command.Remember && SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
 
         torch(t)?.let { return it }
@@ -46,6 +47,19 @@ object CommandRouter {
     ) || t.split(" ").size <= 4
 
     private val TE_OPEN = listOf("ఓపెన్ చేయి", "ఓపెన్ చెయ్యి", "ఓపెన్ చేయండి", "ఓపెన్", "తెరువు", "తెరవండి", "open cheyyi", "open chey")
+
+    // ---------- memory (M6) ----------
+    private fun memory(t: String): Command? {
+        if (Regex("^(?:forget|delete|erase|clear) (?:everything|all(?: your)? memor(?:y|ies)|all you know|your memory)").containsMatchIn(t) ||
+            has(t, "అన్నీ మర్చిపో", "మొత్తం మర్చిపో")) return Command.ForgetAll
+        if (Regex("^(?:what do you remember|what do you know about me|show (?:me )?(?:your |my )?memor(?:y|ies)|list (?:your |my )?memor(?:y|ies))").containsMatchIn(t) ||
+            has(t, "నీకు ఏం గుర్తుంది", "ఏమి గుర్తుంది", "నా గురించి ఏం తెలుసు")) return Command.ListMemories
+        Regex("^(?:forget|delete the memory|delete memory|remove the memory)\\s+(?:about\\s+|that\\s+)?(.+)$").find(t)?.let { return Command.Forget(it.groupValues[1].trim()) }
+        Regex("^(.+?)\\s*(?:గురించి)?\\s*మర్చిపో$").find(t)?.let { return Command.Forget(it.groupValues[1].trim()) }
+        Regex("^(?:remember|don't forget|note|make a note)(?: that)?\\s*[:,]?\\s+(.{3,})$").find(t)?.let { return Command.Remember(it.groupValues[1].trim()) }
+        Regex("^(.{3,}?)\\s*(?:అని)?\\s*(?:గుర్తుంచుకో|గుర్తు పెట్టుకో|గుర్తుపెట్టుకో)$").find(t)?.let { return Command.Remember(it.groupValues[1].trim()) }
+        return null
+    }
 
     // ---------- torch ----------
     private fun torch(t: String): Command? {

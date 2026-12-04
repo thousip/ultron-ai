@@ -28,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.ultron.app.memory.MemoryRules
+import com.ultron.app.memory.MemoryStore
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -36,6 +38,8 @@ import kotlin.math.roundToInt
  * Every result says honestly whether ULTRON could check it ([ActionResult.verified]).
  */
 class ActionExecutor(private val ctx: Context) {
+    val memory = MemoryStore(ctx)
+
 
     private fun s(te: Boolean, en: String, tel: String) = if (te) tel else en
     private fun ok(msg: String, verified: Boolean = true) = ActionResult(true, verified, msg)
@@ -67,6 +71,10 @@ class ActionExecutor(private val ctx: Context) {
             Command.ShareLastReply -> share(lastReply, te)
             is Command.Call -> dial(contact, te)
             is Command.Message -> sms(contact, c.text, te)
+            is Command.Remember -> remember(c.text, te)
+            Command.ListMemories -> listMemories(te)
+            is Command.Forget -> forget(c.about, te)
+            Command.ForgetAll -> forgetAll(te)
             is Command.Blocked -> fail(blockedMessage(te))
         }
     } catch (e: Exception) {
@@ -291,6 +299,33 @@ class ActionExecutor(private val ctx: Context) {
             ActionResult(true, false, s(te, "Opened the share menu. You choose where it goes.", "షేర్ మెనూ తెరిచాను. ఎక్కడికి పంపాలో నువ్వే ఎంచుకో."))
         } else fail(s(te, "I couldn't open the share menu.", "షేర్ మెనూ తెరవలేకపోయాను."))
     }
+
+    // ---------- memory (M6): verified by reading the file back ----------
+    private fun remember(text: String, te: Boolean): ActionResult {
+        val item = memory.add(text) ?: return fail(s(te, "I couldn't save that.", "అది సేవ్ చేయలేకపోయాను."))
+        val said = MemoryRules.toYou(item.text)
+        return ok(s(te, "Got it. I'll remember: $said. It stays on this phone.", "సరే, గుర్తుంచుకుంటాను: ${item.text}."))
+    }
+
+    private fun listMemories(te: Boolean): ActionResult {
+        val all = memory.all()
+        if (all.isEmpty()) return ok(s(te, "I don't have any memories yet. Say \"remember that…\" to add one.", "ఇంకా నాకు ఏమీ గుర్తు లేదు."))
+        val last = all.takeLast(5).reversed().joinToString("; ") { MemoryRules.toYou(it.text) }
+        return ok(s(te, "I remember ${all.size} thing${if (all.size == 1) "" else "s"}. Latest: $last. See them all in Settings → Memory.",
+            "నాకు ${all.size} విషయాలు గుర్తున్నాయి: $last."))
+    }
+
+    private fun forget(about: String, te: Boolean): ActionResult {
+        val hits = MemoryRules.search(about, memory.all())
+        if (hits.isEmpty()) return ok(s(te, "I don't have any memory about \"$about\".", "\"$about\" గురించి నాకు ఏమీ గుర్తు లేదు."))
+        val n = memory.delete(hits.map { it.id }.toSet())
+        return if (n == hits.size) ok(s(te, "Deleted $n memor${if (n == 1) "y" else "ies"} about \"$about\".", "$n జ్ఞాపకాలు తొలగించాను."))
+        else fail(s(te, "I could only delete $n of ${hits.size}.", "$n మాత్రమే తొలగించగలిగాను."))
+    }
+
+    private fun forgetAll(te: Boolean): ActionResult =
+        if (memory.clear()) ok(s(te, "All my memories are deleted.", "నా జ్ఞాపకాలన్నీ తొలగించాను."))
+        else fail(s(te, "I couldn't delete my memories.", "జ్ఞాపకాలు తొలగించలేకపోయాను."))
 
     // ---------- calls & messages (M8): you always press Call / Send yourself ----------
     fun hasContactsPermission() = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED

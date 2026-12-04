@@ -62,6 +62,7 @@ import com.ultron.app.core.PanelId
 import com.ultron.app.core.Role
 import com.ultron.app.core.UltronViewModel
 import com.ultron.app.ui.conversation.ConversationScreen
+import com.ultron.app.ui.settings.MemoryScreen
 import com.ultron.app.ui.settings.SettingsScreen
 import com.ultron.app.ui.studio.CharacterStudio
 import com.ultron.app.ui.theme.UltronColors
@@ -72,6 +73,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var explainMic by remember { mutableStateOf(false) }
+    var memoryOpen by remember { mutableStateOf(false) }
     var micBlocked by remember { mutableStateOf(false) }
 
     // Microphone permission: asked only when you tap 🎙, after explaining why.
@@ -93,9 +95,10 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         }
     }
 
-    BackHandler(enabled = ui.settingsOpen || ui.studioOpen || ui.chatOpen || ui.expandedPanel != null || ui.state != CharacterState.IDLE || ui.listening || ui.speaking) {
+    BackHandler(enabled = memoryOpen || ui.settingsOpen || ui.studioOpen || ui.chatOpen || ui.expandedPanel != null || ui.state != CharacterState.IDLE || ui.listening || ui.speaking) {
         when {
             ui.expandedPanel != null -> vm.expandPanel(null)
+            memoryOpen -> memoryOpen = false
             ui.studioOpen -> vm.openStudio(false)
             ui.settingsOpen -> vm.openSettings(false)
             ui.chatOpen -> vm.openChat(false)
@@ -180,7 +183,14 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onWakeScreenOnly = { vm.setWakeScreenOnly(it) },
                 onDownloadWake = { vm.downloadWakeModel() },
                 onDeleteWake = { vm.deleteWakeModel() },
+                onOpenMemory = { memoryOpen = true },
                 onClose = { vm.openSettings(false) },
+            )
+        }
+        if (memoryOpen) {
+            MemoryScreen(
+                items = ui.memories, onAdd = { vm.addMemory(it) }, onDelete = { vm.deleteMemory(it) },
+                onClearAll = { vm.clearMemories() }, onClose = { memoryOpen = false },
             )
         }
         if (ui.studioOpen) {
@@ -201,7 +211,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onClose = { vm.openStudio(false) },
             )
         }
-        if (ui.message != null && (ui.studioOpen || ui.settingsOpen || ui.chatOpen)) {
+        if (ui.message != null && (ui.studioOpen || ui.settingsOpen || ui.chatOpen || memoryOpen)) {
             MessageBanner(ui.message!!, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 40.dp))
         }
     }

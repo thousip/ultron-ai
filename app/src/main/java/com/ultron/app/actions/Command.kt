@@ -19,6 +19,11 @@ sealed interface Command {
     data class Call(val who: String) : Command
     /** M8: opens your SMS app with the text filled in; you press Send yourself. */
     data class Message(val who: String, val text: String) : Command
+    /** M6 local memory. Forget / ForgetAll delete data, so they always ask first. */
+    data class Remember(val text: String) : Command
+    data object ListMemories : Command
+    data class Forget(val about: String) : Command
+    data object ForgetAll : Command
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }

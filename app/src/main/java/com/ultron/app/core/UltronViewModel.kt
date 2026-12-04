@@ -19,6 +19,7 @@ import com.ultron.app.brain.CompanionBrain
 import com.ultron.app.cloud.GeminiClient
 import com.ultron.app.cloud.GeminiRequest
 import com.ultron.app.cloud.SecretStore
+import com.ultron.app.memory.MemoryRules
 import com.ultron.app.wake.WakeBus
 import com.ultron.app.wake.WakeModel
 import com.ultron.app.wake.WakeService
@@ -95,6 +96,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                 if (!s.listening && hasMic()) { delay(300); micTap() } else WakeBus.requestResume()
             }
         }
+        refreshMemories()
         // Restart the wake word at app start if you left it on (allowed: ULTRON is on screen now).
         if (prefs.wakeEnabled && wakeModel.ready() && hasMic()) startWakeService()
         viewModelScope.launch {
@@ -212,6 +214,12 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                 delay(450)
                 val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
                 // Offline first. Cloud AI (if you switched it on) is asked only when the offline brain has no real answer.
+                // Then local memory ("where did I park?" → what you asked me to remember). Memory never goes to the cloud.
+                if (reply.category == ReplyCategory.UNKNOWN) {
+                    MemoryRules.answer(text, actions.memory.all(), userTe)?.let {
+                        return@launch respond(it, userTe, CharacterState.HAPPY, ReplyCategory.INFO, question)
+                    }
+                }
                 if (reply.category == ReplyCategory.UNKNOWN && _ui.value.cloudAi) {
                     askCloud(text, question)?.let { return@launch respond(it, CompanionBrain.isTelugu(it), CharacterState.EXPLAINING, ReplyCategory.INFO, question) }
                 }
@@ -356,6 +364,43 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         showMessage("Wake model deleted.")
     }
 
+    // ---------- M6 local memory ----------
+    private fun refreshMemories() {
+        viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) { actions.memory.all() }
+            _ui.update { it.copy(memories = all.reversed()) }
+        }
+    }
+
+    fun addMemory(text: String) {
+        if (com.ultron.app.actions.SafetyGate.isSensitiveText(text) || com.ultron.app.actions.SafetyGate.isBlockedRequest(text)) {
+            return showMessage("Not saved: it looks private (password, OTP, bank or card).")
+        }
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { actions.memory.add(text) } != null
+            refreshMemories()
+            showMessage(if (ok) "Remembered." else "Couldn't save that.")
+        }
+    }
+
+    /** Called only after you confirmed in the Memory screen. */
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch {
+            val n = withContext(Dispatchers.IO) { actions.memory.delete(setOf(id)) }
+            refreshMemories()
+            showMessage(if (n == 1) "Memory deleted." else "Couldn't delete it.")
+        }
+    }
+
+    /** Called only after you confirmed "Delete all". */
+    fun clearMemories() {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { actions.memory.clear() }
+            refreshMemories()
+            showMessage(if (ok) "All memories deleted." else "Couldn't delete memories.")
+        }
+    }
+
     // ---------- M3 phone actions ----------
     private var retryAfterPermission: (() -> Unit)? = null
 
@@ -397,6 +442,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun execute(cmd: Command, te: Boolean, lastAnswer: String?, contact: Contact?, question: Boolean = false) {
         _ui.update { it.copy(state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1)) }
         val r = actions.run(cmd, te, lastAnswer, contact)
+        refreshMemories()
         respond(
             r.message, te, if (r.success) CharacterState.SUCCESS else CharacterState.ERROR,
             if (r.success) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED, question,

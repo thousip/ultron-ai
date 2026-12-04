@@ -27,6 +27,10 @@ object Confirm {
             (if (te) "$n కి మెసేజ్ సిద్ధం చేయనా" else "Prepare a message to $n") to
                 "Number: ${contact?.number ?: "?"}\nText: \"${c.text}\"\nYour SMS app opens with this text. YOU press Send. ULTRON never sends by itself."
         }
+        is Command.Forget -> (if (te) "\"${c.about}\" గురించి జ్ఞాపకాలు తొలగించనా" else "Delete memories about \"${c.about}\"") to
+            "Matching memories are deleted from this phone. This can't be undone."
+        Command.ForgetAll -> (if (te) "నా జ్ఞాపకాలన్నీ తొలగించనా" else "Delete ALL my memories") to
+            "Everything you asked ULTRON to remember is deleted from this phone. This can't be undone."
         else -> (if (te) "ఇది చేయనా" else "Do this") to c.toString()
     }
 }
