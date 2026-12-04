@@ -25,7 +25,7 @@ app/src/main/res/values/strings.xml, themes.xml
 | Setting | Value |
 |---|---|
 | Package | `com.ultron.app` |
-| minSdk / targetSdk / compileSdk | 26 / **36** (Android 16 behaviour) / **37** (the newest Compose libraries require it) |
+| minSdk / targetSdk / compileSdk | 26 / **36** (Android 16 behaviour) / **37.1** (the newest Compose libraries require it) |
 | Versions (stable, checked 2026-12-04) | Android Gradle Plugin 9.5.3 · Kotlin 2.4.21 · Compose BOM 2026.12.00 · Gradle 9.9.3 · JDK 21 |
 | Permissions | **None** in M0 |
 
