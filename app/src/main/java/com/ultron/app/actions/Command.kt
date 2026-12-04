@@ -50,6 +50,25 @@ sealed interface Command {
     data object RoutineList : Command
     data class RoutineDelete(val name: String) : Command
 
+    // ----- Notification intelligence + messaging assistant (Features 04/13). Read from YOUR allowed notifications. -----
+    data class ReadNotifications(val importantOnly: Boolean = false) : Command
+    data class ReadMessages(val from: String? = null) : Command
+    /** Suggest short replies to the latest message (from [who] if given). Nothing is sent. */
+    data class SuggestReply(val who: String? = null) : Command
+    /** "reply 2" after suggestions: prepares that reply; you still confirm and press Send. */
+    data class PickReply(val n: Int) : Command
+    data class NotifFilter(val app: String, val hide: Boolean) : Command
+
+    // ----- Personal secretary (Feature 05) -----
+    /** Reminder: in [inMinutes] minutes, or at [hour]:[minute] (24 h) [dayOffset] days from today. */
+    data class ReminderAdd(val text: String, val inMinutes: Int? = null, val hour: Int? = null, val minute: Int = 0, val dayOffset: Int = 0) : Command
+    data object ReminderList : Command
+    data class ListAdd(val list: String, val item: String) : Command
+    data class ListShow(val list: String) : Command
+    data class ListRemove(val list: String, val item: String) : Command
+    data class ListClear(val list: String) : Command
+    data object PlanDay : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }

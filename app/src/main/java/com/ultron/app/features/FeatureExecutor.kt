@@ -50,7 +50,84 @@ class FeatureExecutor(private val ctx: Context) {
             if (routines.get(c.name) == null) fail(s(te, "There's no routine called \"${c.name}\".", "\"${c.name}\" అనే రొటీన్ లేదు."))
             else if (routines.delete(c.name)) ok(s(te, "Deleted the routine \"${c.name}\".", "రొటీన్ తొలగించాను."))
             else fail(s(te, "Couldn't delete it.", "తొలగించలేకపోయాను."))
+        // ----- Features 04/13: notifications and messages (only those YOU allowed ULTRON to see) -----
+        is Command.ReadNotifications -> notifs(te) { items ->
+            ok(NotifRules.summary(items, System.currentTimeMillis(), c.importantOnly, te))
+        }
+        is Command.ReadMessages -> notifs(te) { items -> ok(NotifRules.messages(items, c.from, te)) }
+        is Command.NotifFilter -> {
+            val set = prefs.hiddenNotifApps.toMutableSet().apply { if (c.hide) add(c.app) else removeAll { it.equals(c.app, true) } }
+            prefs.hiddenNotifApps = set
+            ok(if (c.hide) s(te, "Okay, I'll leave out notifications from ${c.app} when I read them.", "${c.app} నోటిఫికేషన్లు చదవను.")
+            else s(te, "Okay, I'll include ${c.app} again.", "${c.app} మళ్ళీ చదువుతాను."))
+        }
+        // ----- Feature 05: secretary -----
+        is Command.ReminderAdd -> addReminder(c, te)
+        Command.ReminderList -> {
+            val now = System.currentTimeMillis()
+            val l = secretary.reminders().filter { !it.done && it.at > now }.sortedBy { it.at }
+            if (l.isEmpty()) ok(s(te, "You have no upcoming reminders.", "రాబోయే రిమైండర్లు లేవు."))
+            else ok(s(te, "Upcoming reminders: ", "రిమైండర్లు: ") + l.take(6).joinToString(". ") { "${it.text}, ${SecretaryRules.whenText(ldt(it.at), ldt(now))}" } + ".")
+        }
+        is Command.ListAdd -> {
+            val cur = secretary.list(c.list)
+            if (cur.any { it.equals(c.item, true) }) ok(s(te, "\"${c.item}\" is already on your ${c.list} list.", "\"${c.item}\" ఇప్పటికే ఉంది."))
+            else if (secretary.setList(c.list, cur + c.item)) ok(s(te, "Added \"${c.item}\" to your ${c.list} list (${cur.size + 1} items).", "\"${c.item}\" ${c.list} లిస్ట్‌లో చేర్చాను."))
+            else fail(s(te, "Couldn't save the list.", "లిస్ట్ సేవ్ కాలేదు."))
+        }
+        is Command.ListShow -> {
+            val l = secretary.list(c.list)
+            if (l.isEmpty()) ok(s(te, "Your ${c.list} list is empty." + secretary.lists().takeIf { it.isNotEmpty() }?.let { " Your lists: ${it.joinToString(", ")}." }.orEmpty(), "${c.list} లిస్ట్ ఖాళీగా ఉంది."))
+            else ok(s(te, "Your ${c.list} list: ${l.joinToString(", ")}.", "${c.list} లిస్ట్: ${l.joinToString(", ")}."))
+        }
+        is Command.ListRemove -> {
+            val cur = secretary.list(c.list)
+            val hit = cur.firstOrNull { it.equals(c.item, true) } ?: cur.firstOrNull { it.contains(c.item, true) }
+            if (hit == null) fail(s(te, "I couldn't find \"${c.item}\" on your ${c.list} list.", "\"${c.item}\" లిస్ట్‌లో లేదు."))
+            else if (secretary.setList(c.list, cur - hit)) ok(s(te, "Done: removed \"$hit\". ${cur.size - 1} left.", "\"$hit\" తీసేశాను."))
+            else fail(s(te, "Couldn't update the list.", "లిస్ట్ మార్చలేకపోయాను."))
+        }
+        is Command.ListClear -> if (secretary.setList(c.list, emptyList())) ok(s(te, "Cleared your ${c.list} list.", "${c.list} లిస్ట్ ఖాళీ చేశాను."))
+            else fail(s(te, "Couldn't clear it.", "ఖాళీ చేయలేకపోయాను."))
+        Command.PlanDay -> {
+            val now = System.currentTimeMillis()
+            val rem = secretary.reminders().filter { !it.done }.map { it.text to ldt(it.at) }
+            ok(SecretaryRules.plan(rem, secretary.list("to-do"), nextAlarm(), ldt(now), te))
+        }
         else -> fail(s(te, "I can't do that yet.", "అది ఇంకా చేయలేను."))
+    }
+
+    val secretary = SecretaryStore(ctx)
+
+    private fun ldt(ms: Long): java.time.LocalDateTime = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(ms), java.time.ZoneId.systemDefault())
+
+    private fun nextAlarm(): String? = ctx.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime?.let {
+        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it))
+    }
+
+    private fun addReminder(c: Command.ReminderAdd, te: Boolean): ActionResult {
+        val now = java.time.LocalDateTime.now()
+        val at = SecretaryRules.resolve(c.inMinutes, c.hour, c.minute, c.dayOffset, now)
+            ?: return fail(s(te, "I didn't get a valid time for that reminder.", "రిమైండర్ సమయం అర్థం కాలేదు."))
+        val ms = at.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val r = SecretaryRules.Reminder(System.currentTimeMillis(), c.text, ms)
+        if (!secretary.addReminder(r)) return fail(s(te, "Couldn't save the reminder.", "రిమైండర్ సేవ్ కాలేదు."))
+        val scheduled = Reminders.schedule(ctx, r)
+        val w = SecretaryRules.whenText(at, now)
+        val canShow = ctx.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() == true
+        if (scheduled && !canShow) return fail(s(te,
+            "I saved the reminder for $w, but notifications for ULTRON are turned off, so you wouldn't see it. Allow them in App info → Notifications.",
+            "రిమైండర్ సేవ్ చేశాను కానీ ULTRON నోటిఫికేషన్లు ఆఫ్‌లో ఉన్నాయి."))
+        return if (scheduled) ok(s(te, "Okay, I'll remind you to ${c.text} $w. (Android may deliver it a few minutes late in battery saver.)",
+            "సరే, $w ${c.text} అని గుర్తు చేస్తాను."))
+        else fail(s(te, "I saved it but Android didn't accept the reminder alarm.", "సేవ్ చేశాను కానీ Android అలారం అంగీకరించలేదు."))
+    }
+
+    private fun notifs(te: Boolean, block: (List<com.ultron.app.panels.NotifItem>) -> ActionResult): ActionResult {
+        if (!com.ultron.app.panels.NotifListener.connected.value) return fail(s(te,
+            "I can't see notifications yet. Allow \"Notification access\" for ULTRON (Alerts panel → Allow).",
+            "నోటిఫికేషన్ యాక్సెస్ ఇవ్వాలి."))
+        return block(NotifRules.visible(com.ultron.app.panels.NotifListener.items.value, prefs.hiddenNotifApps))
     }
 
     /** Phone control needs: your "Voice phone control" switch ON + the Accessibility service enabled + not a banking app. */

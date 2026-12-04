@@ -21,9 +21,13 @@ object CommandRouter {
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
         screen(t)?.let { return it }   // before memory: "forget what you read" is about the screen
         memory(t)?.let { return if (it is Command.Remember && SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
+        // Decision D11: writing down a reminder or list item that MENTIONS money ("pay rent") is allowed;
+        // secrets (OTPs, passwords, card numbers) are not. Payment ACTIONS stay blocked below.
+        SecretaryRouter.secretary(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
 
         FeatureRouter.nav(t)?.let { return it }   // "tap Wi-Fi" is a tap, not "open Wi-Fi settings"
+        SecretaryRouter.notifications(t)?.let { return it }
         torch(t)?.let { return it }
         volume(t)?.let { return it }
         timer(t)?.let { return it }

@@ -7,6 +7,7 @@
      PACKAGE_USAGE_STATS - Recent apps panel (M7); YOU allow "Usage access" in Android settings.
      (M9 screen awareness uses an Accessibility service YOU enable in Android settings; no extra permission.)
      READ_CONTACTS - asked only when you say "call <name>" / "message <name>" (M8). Never uploaded.
+     RECEIVE_BOOT_COMPLETED - re-schedules YOUR reminders after the phone restarts (Feature 05). No prompt.
      <queries> lets ULTRON list launcher apps and find speech / text-to-speech services. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
@@ -19,6 +20,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <intent>
@@ -84,6 +86,15 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/screen_reader" />
         </service>
+
+        <!-- Feature 05 reminders: not exported (only Android's alarm/boot broadcasts reach them). -->
+        <receiver android:name=".features.ReminderReceiver" android:exported="false" />
+        <receiver android:name=".features.BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- M7 Alerts panel: works only after YOU allow Notification access. Kept in memory; OTPs/banking hidden. -->
         <service

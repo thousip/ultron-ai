@@ -71,3 +71,75 @@ object FeatureRouter {
         return Command.Chain(steps)
     }
 }
+
+/** Phrases for notifications, messages and the secretary (Features 04/05/13). */
+object SecretaryRouter {
+    private val NUMS = mapOf("one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "ten" to 10, "fifteen" to 15, "twenty" to 20,
+        "thirty" to 30, "forty five" to 45, "half an" to 30, "an" to 1, "a" to 1)
+
+    fun notifications(t: String): Command? {
+        if (Regex("^(?:read|check|show|what are|any|summari[sz]e|tell me)(?: me)?(?: my| the)? (?:important |new |latest )?notifications\\??$|^(?:do i have|any) (?:new )?notifications$|^what did i miss$|^నోటిఫికేషన్లు (?:చదువు|చెప్పు)$").matches(t))
+            return Command.ReadNotifications(importantOnly = t.contains("important") || t == "what did i miss")
+        if (Regex("^(?:read|check|summari[sz]e|any|show)(?: me)?(?: my)? (?:new )?(?:messages|chats|whatsapp messages|texts)$|^మెసేజ్‌?లు (?:చదువు|చెప్పు)$").matches(t))
+            return Command.ReadMessages()
+        Regex("^(?:read|what did|what's|whats)(?: the)? (?:messages? from|(.+?) (?:say|send|write))\\s*(.*)$").find(t)?.let {
+            val who = it.groupValues[1].ifEmpty { it.groupValues[2] }.trim()
+            if (who.isNotEmpty()) return Command.ReadMessages(who)
+        }
+        Regex("^(?:suggest|draft|give me) (?:a )?repl(?:y|ies)(?: (?:to|for) (.+))?$|^(?:how should i|what should i) reply(?: to (.+))?$|^reply to (.+)$").find(t)?.let {
+            val who = it.groupValues.drop(1).firstOrNull { g -> g.isNotBlank() }?.trim()
+            return Command.SuggestReply(who)
+        }
+        Regex("^(?:reply|option|send reply|use reply|choose) (?:number )?(1|2|3|one|two|three)$").find(t)?.let {
+            return Command.PickReply(mapOf("one" to 1, "two" to 2, "three" to 3)[it.groupValues[1]] ?: it.groupValues[1].toInt())
+        }
+        Regex("^(?:hide|mute|ignore|filter out) (?:notifications|alerts) from (.+)$").find(t)?.let { return Command.NotifFilter(it.groupValues[1].trim(), true) }
+        Regex("^(?:show|unmute|stop ignoring|allow) (?:notifications|alerts) from (.+)$").find(t)?.let { return Command.NotifFilter(it.groupValues[1].trim(), false) }
+        return null
+    }
+
+    private fun n(s: String): Int? = s.trim().toIntOrNull() ?: NUMS[s.trim()]
+
+    fun secretary(t: String): Command? {
+        if (Regex("^(?:plan my day|what(?:'s| is) (?:my|on my) (?:day|schedule|agenda)(?: today)?|my (?:day|schedule|agenda)(?: today)?|daily plan|నా రోజు ప్లాన్(?: చెప్పు)?)$").matches(t)) return Command.PlanDay
+        if (Regex("^(?:what are |list |show )?(?:my )?reminders$|^what (?:are my|reminders do i have)(?: reminders)?$").matches(t)) return Command.ReminderList
+        // remind me in 10 minutes to X / remind me to X in 10 minutes
+        Regex("^remind me (?:in|after) (\\d+|[a-z ]+?) (minutes?|mins?|hours?|hrs?) (?:to |that |about )?(.+)$").find(t)?.let { m ->
+            val k = n(m.groupValues[1]) ?: return null
+            return Command.ReminderAdd(m.groupValues[3].trim(), inMinutes = if (m.groupValues[2].startsWith("h")) k * 60 else k)
+        }
+        Regex("^remind me (?:to |that |about )?(.+?) (?:in|after) (\\d+|[a-z ]+?) (minutes?|mins?|hours?|hrs?)$").find(t)?.let { m ->
+            val k = n(m.groupValues[2]) ?: return null
+            return Command.ReminderAdd(m.groupValues[1].trim(), inMinutes = if (m.groupValues[3].startsWith("h")) k * 60 else k)
+        }
+        // remind me [tomorrow] at 5 pm to X / remind me to X [tomorrow] at 5:30 pm
+        val time = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?"
+        Regex("^remind me (tomorrow |today )?at $time (?:tomorrow )?(?:to |that |about )?(.+)$").find(t)?.let { m ->
+            return at(m.groupValues[5], m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[1].trim() == "tomorrow" || t.contains(" tomorrow "))
+        }
+        Regex("^remind me (?:to |that |about )?(.+?) (tomorrow )?at $time( tomorrow)?$").find(t)?.let { m ->
+            return at(m.groupValues[1], m.groupValues[3], m.groupValues[4], m.groupValues[5], m.groupValues[2].isNotBlank() || m.groupValues[6].isNotBlank())
+        }
+        // lists
+        Regex("^add (.+?) to (?:my |the )?(.+?) list$").find(t)?.let { return Command.ListAdd(listName(it.groupValues[2]), it.groupValues[1].trim()) }
+        Regex("^add (.+?) to (?:my )?(?:to ?do|todo|tasks)$").find(t)?.let { return Command.ListAdd("to-do", it.groupValues[1].trim()) }
+        Regex("^(?:what(?:'s| is) on|read|show|what's in) (?:my |the )?(.+?) list$").find(t)?.let { return Command.ListShow(listName(it.groupValues[1])) }
+        if (Regex("^(?:what(?:'s| is) on |read |show )?(?:my )?(?:to ?do(?: list)?|todo(?: list)?|tasks)$").matches(t)) return Command.ListShow("to-do")
+        Regex("^(?:remove|delete|cross off|tick off) (.+?) from (?:my |the )?(.+?) list$").find(t)?.let { return Command.ListRemove(listName(it.groupValues[2]), it.groupValues[1].trim()) }
+        Regex("^(?:mark|tick off|check off) (.+?)(?: as)? (?:done|complete|completed|finished)$").find(t)?.let { return Command.ListRemove("to-do", it.groupValues[1].trim()) }
+        Regex("^(?:clear|empty|delete) (?:my |the )?(.+?) list$").find(t)?.let { return Command.ListClear(listName(it.groupValues[1])) }
+        return null
+    }
+
+    private fun listName(s: String) = s.trim().let { if (it in setOf("to do", "todo", "to-do", "task", "tasks")) "to-do" else it }
+
+    private fun at(text: String, h: String, m: String, ap: String, tomorrow: Boolean): Command? {
+        var hour = h.toIntOrNull() ?: return null
+        val min = m.toIntOrNull() ?: 0
+        val a = ap.replace(".", "")
+        if (hour > 23 || min > 59) return null
+        if (a == "pm" && hour < 12) hour += 12
+        if (a == "am" && hour == 12) hour = 0
+        return Command.ReminderAdd(text.trim(), hour = hour, minute = min, dayOffset = if (tomorrow) 1 else 0)
+    }
+}

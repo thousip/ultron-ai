@@ -307,6 +307,20 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                             userTe, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
                         else runCommand(parsed, userTe, question, lastAnswer)
                     }
+                    is Command.SuggestReply -> suggestReply(cmd.who, userTe)
+                    is Command.PickReply -> {
+                        val d = replyDraft
+                        val text = d?.options?.getOrNull(cmd.n - 1)
+                        if (d == null || text == null) respond(if (userTe) "ముందు \"reply to <పేరు>\" అని అడుగు." else "Ask me \"reply to <name>\" first, then pick 1, 2 or 3.",
+                            userTe, CharacterState.EXPLAINING, ReplyCategory.INFO)
+                        else runCommand(Command.Message(d.who, text, d.whatsapp), userTe, question, lastAnswer)
+                    }
+                    is Command.ReminderAdd -> if (needsNotificationPermission()) {
+                        retryAfterPermission = { viewModelScope.launch { runCommand(cmd, userTe, question, lastAnswer) } }
+                        _ui.update { it.copy(permissionRequest = android.Manifest.permission.POST_NOTIFICATIONS) }
+                        respond(if (userTe) "రిమైండర్ చూపించడానికి నోటిఫికేషన్ అనుమతి కావాలి." else "To show reminders I need permission to post notifications.",
+                            userTe, CharacterState.EXPLAINING, ReplyCategory.CONFIRM)
+                    } else runCommand(cmd, userTe, question, lastAnswer)
                     else -> runCommand(cmd, userTe, question, lastAnswer)
                 }
             } else {
@@ -784,6 +798,30 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             if (svc.foreground().first.let { it.isNotEmpty() && it != start }) { delay(600); return }
         }
     }
+
+    // ---------- Features 04/13: reply suggestions (you choose, you press Send) ----------
+    private data class ReplyDraft(val who: String, val whatsapp: Boolean, val options: List<String>)
+    private var replyDraft: ReplyDraft? = null
+
+    private fun suggestReply(who: String?, te: Boolean) {
+        if (!NotifListener.connected.value) return respond(
+            if (te) "నోటిఫికేషన్ యాక్సెస్ ఇవ్వాలి." else "I can't see your messages. Allow \"Notification access\" for ULTRON first.",
+            te, CharacterState.EXPLAINING, ReplyCategory.ACTION_FAILED)
+        val items = com.ultron.app.features.NotifRules.visible(NotifListener.items.value, prefs.hiddenNotifApps)
+        val m = com.ultron.app.features.NotifRules.latestMessage(items, who) ?: return respond(
+            if (te) "రిప్లై ఇవ్వడానికి మెసేజ్ ఏదీ కనిపించలేదు." else if (who != null) "I don't see a message from $who in your notifications." else "I don't see a message to reply to.",
+            te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        val opts = com.ultron.app.features.NotifRules.suggestReplies(m.text, te)
+        replyDraft = ReplyDraft(m.title.ifBlank { who ?: "" }, m.pkg.startsWith("com.whatsapp"), opts)
+        respond(
+            if (te) "${m.title}: \"${m.text.take(80)}\". సూచనలు: 1. ${opts[0]} 2. ${opts[1]} 3. ${opts[2]}. \"reply 1\", 2 లేదా 3 అను."
+            else "${m.title} wrote: \"${m.text.take(100)}\". Replies: 1, ${opts[0]} 2, ${opts[1]} 3, ${opts[2]} Say \"reply 1\", 2 or 3. You'll still press Send yourself.",
+            te, CharacterState.EXPLAINING, ReplyCategory.INFO,
+        )
+    }
+
+    private fun needsNotificationPermission() = android.os.Build.VERSION.SDK_INT >= 33 &&
+        getApplication<Application>().checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
 
     // ---------- voice control (Features 01/02/19) ----------
     /** "stop": quiet now. Stops speaking, listening, running steps. Settings stay as they are. */

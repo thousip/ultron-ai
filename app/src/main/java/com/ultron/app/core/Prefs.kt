@@ -73,4 +73,8 @@ class Prefs(context: Context) {
     var onlineFirst: Boolean
         get() = p.getBoolean("online_first", true)
         set(v) = p.edit().putBoolean("online_first", v).apply()
+    /** Feature 04: apps whose notifications ULTRON leaves out when reading them to you. */
+    var hiddenNotifApps: Set<String>
+        get() = p.getStringSet("hidden_notif_apps", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("hidden_notif_apps", v.toSet()).apply()
 }
