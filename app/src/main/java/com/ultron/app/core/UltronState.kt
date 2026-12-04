@@ -74,6 +74,11 @@ data class UiState(
     val muted: Boolean = false,
     val lang: VoiceLang = VoiceLang.ENGLISH,
     val onlineSpeech: Boolean = false,
+    // M4 optional cloud AI (Gemini). OFF by default; the key itself is never kept in UI state.
+    val cloudAi: Boolean = false,
+    val hasGeminiKey: Boolean = false,
+    val geminiModel: String = com.ultron.app.cloud.GeminiRequest.DEFAULT_MODEL,
+    val cloudBusy: Boolean = false,
     val voiceCheck: List<String> = emptyList(),
     // conversation
     val messages: List<ChatMessage> = emptyList(),

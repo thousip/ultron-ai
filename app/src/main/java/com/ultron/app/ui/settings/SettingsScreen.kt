@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ultron.app.BuildConfig
@@ -49,9 +53,18 @@ fun SettingsScreen(
     onVoiceCheck: () -> Unit,
     onDownloadModel: () -> Unit,
     onClearConversation: () -> Unit,
+    onCloudAi: (Boolean) -> Unit,
+    onSaveGeminiKey: (String) -> Unit,
+    onDeleteGeminiKey: () -> Unit,
+    onGeminiModel: (String) -> Unit,
+    onTestGemini: () -> Unit,
     onClose: () -> Unit,
 ) {
     var askOnline by remember { mutableStateOf(false) }
+    var askCloud by remember { mutableStateOf(false) }
+    var askDeleteKey by remember { mutableStateOf(false) }
+    var keyText by remember { mutableStateOf("") }
+    var modelText by remember(ui.geminiModel) { mutableStateOf(ui.geminiModel) }
     var askClear by remember { mutableStateOf(false) }
 
     Column(
@@ -85,6 +98,40 @@ fun SettingsScreen(
         ui.voiceCheck.forEach { Info("• $it") }
         Item("Download on-device speech model (${ui.lang.label})", onClick = onDownloadModel)
 
+        Section("Cloud AI (Gemini) · optional")
+        Info("OFF by default. When ON, only questions ULTRON can't answer offline are sent to Google Gemini, as TEXT only: " +
+            "never your voice, history, memory, notifications, contacts or screen. Private-looking text (OTPs, passwords, card or " +
+            "phone numbers, emails) is never sent. Phone actions never use the cloud.")
+        Item(
+            when {
+                !ui.hasGeminiKey -> "Cloud AI: OFF · save a key below first"
+                ui.cloudAi -> "Cloud AI: ON · tap to turn off"
+                else -> "Cloud AI: OFF · tap to turn on"
+            },
+            onClick = { if (ui.cloudAi) onCloudAi(false) else if (ui.hasGeminiKey) askCloud = true else onCloudAi(true) },
+        )
+        if (ui.hasGeminiKey) {
+            Info("API key: saved, encrypted on this phone (Android Keystore).")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(if (ui.cloudBusy) "Testing…" else "Test key", false) { if (!ui.cloudBusy) onTestGemini() }
+                Chip("Delete key", false) { askDeleteKey = true }
+            }
+        } else {
+            Info("Get a free key at aistudio.google.com → \"Get API key\". Paste it here. It is stored encrypted on this phone only.")
+            OutlinedTextField(
+                value = keyText, onValueChange = { keyText = it.trim() }, singleLine = true,
+                label = { Text("Gemini API key") }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Chip("Save key", false) { onSaveGeminiKey(keyText); keyText = "" }
+        }
+        OutlinedTextField(
+            value = modelText, onValueChange = { modelText = it.trim() }, singleLine = true,
+            label = { Text("Model name") }, modifier = Modifier.fillMaxWidth(),
+        )
+        if (modelText != ui.geminiModel) Chip("Save model", false) { onGeminiModel(modelText) }
+
         Section("Conversation")
         Item("Clear conversation history (${ui.messages.size} messages)", onClick = { askClear = true })
 
@@ -95,7 +142,10 @@ fun SettingsScreen(
         }
 
         Section("Privacy")
-        Info("Cloud AI: OFF. ULTRON's replies are made on this phone.")
+        Info(
+            if (ui.cloudAi) "Cloud AI: ON. Questions ULTRON can't answer offline are sent as text to Google Gemini (Google's terms apply). The top bar shows \"Cloud AI\"."
+            else "Cloud AI: OFF. ULTRON's replies are made on this phone.",
+        )
         Info(
             if (ui.onlineSpeech) "Speech recognition: ONLINE. Your voice audio may be sent to Google."
             else "Speech recognition: on-device. Your voice stays on this phone.",
@@ -124,6 +174,30 @@ fun SettingsScreen(
             },
             confirmButton = { TextButton(onClick = { onOnlineSpeech(true); askOnline = false }) { Text("Allow", color = UltronColors.Red) } },
             dismissButton = { TextButton(onClick = { askOnline = false }) { Text("Keep off") } },
+        )
+    }
+    if (askCloud) {
+        AlertDialog(
+            onDismissRequest = { askCloud = false },
+            title = { Text("Turn on Cloud AI?") },
+            text = {
+                Text(
+                    "Questions ULTRON can't answer offline will be sent as text to Google Gemini using your key. " +
+                        "Only that one message is sent: no voice, history, memory, contacts, notifications or screen. " +
+                        "Google's terms and privacy policy apply. \"Cloud AI\" shows at the top while it's on. You can turn it off anytime.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { onCloudAi(true); askCloud = false }) { Text("Turn on", color = UltronColors.Red) } },
+            dismissButton = { TextButton(onClick = { askCloud = false }) { Text("Keep off") } },
+        )
+    }
+    if (askDeleteKey) {
+        AlertDialog(
+            onDismissRequest = { askDeleteKey = false },
+            title = { Text("Delete Gemini key?") },
+            text = { Text("The encrypted key is removed from this phone and Cloud AI turns off.") },
+            confirmButton = { TextButton(onClick = { onDeleteGeminiKey(); askDeleteKey = false }) { Text("Delete", color = UltronColors.Red) } },
+            dismissButton = { TextButton(onClick = { askDeleteKey = false }) { Text("Cancel") } },
         )
     }
     if (askClear) {

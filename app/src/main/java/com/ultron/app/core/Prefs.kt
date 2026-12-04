@@ -29,4 +29,11 @@ class Prefs(context: Context) {
     var animSpeed: Float
         get() = p.getFloat("anim_speed", 1f)
         set(v) = p.edit().putFloat("anim_speed", v).apply()
+    /** M4: optional Gemini cloud AI. OFF by default (decision D4). */
+    var cloudAi: Boolean
+        get() = p.getBoolean("cloud_ai", false)
+        set(v) = p.edit().putBoolean("cloud_ai", v).apply()
+    var geminiModel: String
+        get() = p.getString("gemini_model", null) ?: com.ultron.app.cloud.GeminiRequest.DEFAULT_MODEL
+        set(v) = p.edit().putString("gemini_model", v).apply()
 }

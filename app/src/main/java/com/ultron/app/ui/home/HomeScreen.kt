@@ -126,7 +126,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
         )
 
-        TopBar(ui.state.label, ui.onlineSpeech, Modifier.align(Alignment.TopCenter))
+        TopBar(ui.state.label, ui.onlineSpeech, ui.cloudAi, Modifier.align(Alignment.TopCenter))
 
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
@@ -171,6 +171,11 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 onVoiceCheck = { vm.runVoiceCheck() },
                 onDownloadModel = { vm.downloadSpeechModel() },
                 onClearConversation = { vm.clearConversation() },
+                onCloudAi = { vm.setCloudAi(it) },
+                onSaveGeminiKey = { vm.saveGeminiKey(it) },
+                onDeleteGeminiKey = { vm.deleteGeminiKey() },
+                onGeminiModel = { vm.setGeminiModel(it) },
+                onTestGemini = { vm.testGemini() },
                 onClose = { vm.openSettings(false) },
             )
         }
@@ -260,7 +265,7 @@ private fun PanelColumn(ids: List<PanelId>, device: DeviceInfo, onOpen: (PanelId
 }
 
 @Composable
-private fun TopBar(stateLabel: String, onlineSpeech: Boolean, modifier: Modifier = Modifier) {
+private fun TopBar(stateLabel: String, onlineSpeech: Boolean, cloudAi: Boolean, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,6 +276,8 @@ private fun TopBar(stateLabel: String, onlineSpeech: Boolean, modifier: Modifier
         Spacer(Modifier.width(8.dp))
         // Truthful privacy label: changes if online speech recognition is switched on.
         if (onlineSpeech) Chip("● Online speech", Color(0xFFFFB300)) else Chip("● On-device", Color(0xFF4CAF50))
+        // Truthful cloud label (decision D4): visible whenever Gemini may be used.
+        if (cloudAi) { Spacer(Modifier.width(6.dp)); Chip("☁ Cloud AI", Color(0xFFFFB300)) }
     }
 }
 

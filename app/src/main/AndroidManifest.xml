@@ -2,6 +2,7 @@
 <!-- Permissions:
      RECORD_AUDIO  - asked the first time you tap the mic button.
      SET_ALARM     - lets ULTRON ask the Clock app to set alarms/timers (no prompt; you confirm alarms in ULTRON).
+     INTERNET      - only for optional Cloud AI (Gemini, OFF by default, M4). Nothing else goes online.
      READ_CONTACTS - asked only when you say "call <name>" / "message <name>" (M8). Never uploaded.
      <queries> lets ULTRON list launcher apps and find speech / text-to-speech services. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -9,6 +10,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <queries>
         <intent>

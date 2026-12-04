@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.4.$ciRunNumber"   // 0.4 = M3 offline commands + safe actions
+        versionName = "0.5.$ciRunNumber"   // 0.5 = M4 optional Gemini cloud AI
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
     }
 

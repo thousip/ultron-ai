@@ -16,6 +16,9 @@ import com.ultron.app.actions.Contact
 import com.ultron.app.actions.SafetyGate
 import com.ultron.app.anim.ReplyCategory
 import com.ultron.app.brain.CompanionBrain
+import com.ultron.app.cloud.GeminiClient
+import com.ultron.app.cloud.GeminiRequest
+import com.ultron.app.cloud.SecretStore
 import com.ultron.app.character.CharacterRepository
 import com.ultron.app.character.ToonFilter
 import com.ultron.app.conversation.ConversationStore
@@ -40,9 +43,12 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = CharacterRepository(app)
     private val history = ConversationStore(app)
     private val actions = ActionExecutor(app)
+    private val secrets = SecretStore(app)
+    private val gemini = GeminiClient()
     private val _ui = MutableStateFlow(
         UiState(
-            muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech, selectedId = prefs.selectedCharacter,
+            muted = prefs.muted, lang = prefs.lang, onlineSpeech = prefs.onlineSpeech,
+            cloudAi = prefs.cloudAi && secrets.hasKey(), hasGeminiKey = secrets.hasKey(), geminiModel = prefs.geminiModel, selectedId = prefs.selectedCharacter,
             animIntensity = prefs.animIntensity, animSpeed = prefs.animSpeed,
         ),
     )
@@ -185,6 +191,10 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 delay(450)
                 val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
+                // Offline first. Cloud AI (if you switched it on) is asked only when the offline brain has no real answer.
+                if (reply.category == ReplyCategory.UNKNOWN && _ui.value.cloudAi) {
+                    askCloud(text, question)?.let { return@launch respond(it, CompanionBrain.isTelugu(it), CharacterState.EXPLAINING, ReplyCategory.INFO, question) }
+                }
                 respond(reply.text, reply.telugu, reply.mood, reply.category, question)
             }
         }
@@ -199,6 +209,64 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             val err = speechOut.speak(text, te)
             if (err != null) { showMessage(err); settleToIdle(3500) }
+        }
+    }
+
+    // ---------- M4 optional cloud AI ----------
+    /** Sends ONLY this text to Gemini (D7). Returns the answer, or null (with an honest note) to fall back offline. */
+    private suspend fun askCloud(text: String, question: Boolean): String? {
+        GeminiRequest.refuseReason(text)?.let { showMessage("Not sent to Cloud AI: $it. Answered offline."); return null }
+        val key = secrets.load() ?: run { showMessage("Cloud AI key missing or unreadable. Answered offline."); return null }
+        _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
+        val r = gemini.ask(text, key, _ui.value.geminiModel)
+        _ui.update { it.copy(cloudBusy = false) }
+        return when (r) {
+            is GeminiClient.Result.Ok -> r.text
+            is GeminiClient.Result.Err -> { showMessage("Cloud AI failed: ${r.message}. Answered offline."); null }
+        }
+    }
+
+    fun setCloudAi(on: Boolean) {
+        if (on && !secrets.hasKey()) return showMessage("Save your Gemini API key first.")
+        prefs.cloudAi = on
+        _ui.update { it.copy(cloudAi = on) }
+        showMessage(if (on) "Cloud AI ON: only questions ULTRON can't answer offline are sent to Gemini (text only)." else "Cloud AI OFF: everything stays on this phone.")
+    }
+
+    fun saveGeminiKey(key: String) {
+        val k = key.trim()
+        if (k.length < 20 || k.any { it.isWhitespace() }) return showMessage("That doesn't look like a Gemini API key.")
+        val ok = secrets.save(k)
+        _ui.update { it.copy(hasGeminiKey = secrets.hasKey()) }
+        showMessage(if (ok) "Key saved, encrypted on this phone." else "Couldn't save the key securely on this phone.")
+    }
+
+    fun deleteGeminiKey() {
+        secrets.delete()
+        prefs.cloudAi = false
+        _ui.update { it.copy(hasGeminiKey = false, cloudAi = false) }
+        showMessage("Gemini key deleted. Cloud AI is OFF.")
+    }
+
+    fun setGeminiModel(m: String) {
+        val model = m.trim().ifEmpty { GeminiRequest.DEFAULT_MODEL }
+        if (!GeminiRequest.validModel(model)) return showMessage("Model names look like \"${GeminiRequest.DEFAULT_MODEL}\".")
+        prefs.geminiModel = model
+        _ui.update { it.copy(geminiModel = model) }
+        showMessage("Model set to $model.")
+    }
+
+    /** Sends a harmless fixed test sentence, so you can check the key without sharing anything. */
+    fun testGemini() {
+        val key = secrets.load() ?: return showMessage("Save your Gemini API key first.")
+        viewModelScope.launch {
+            _ui.update { it.copy(cloudBusy = true) }
+            val r = gemini.ask("Say hello in five words.", key, _ui.value.geminiModel)
+            _ui.update { it.copy(cloudBusy = false) }
+            showMessage(when (r) {
+                is GeminiClient.Result.Ok -> "Gemini works ✓ It said: ${r.text.take(80)}"
+                is GeminiClient.Result.Err -> "Gemini test failed: ${r.message}."
+            })
         }
     }
 
