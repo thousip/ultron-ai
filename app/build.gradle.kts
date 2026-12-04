@@ -12,7 +12,7 @@ val keystoreFile = System.getenv("ULTRON_KEYSTORE_FILE")?.let { file(it) }?.take
 
 android {
     namespace = "com.ultron.app"
-    compileSdk = 36
+    compileSdk = 37  // newest Compose libraries require building against SDK 37
 
     defaultConfig {
         applicationId = "com.ultron.app"
