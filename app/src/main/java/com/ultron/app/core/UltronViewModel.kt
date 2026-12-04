@@ -451,9 +451,11 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             SafetyGate.Level.SAFE -> execute(cmd, te, lastAnswer, null, question)
             SafetyGate.Level.CONFIRM -> {
                 var contact: Contact? = null
+                var choices = emptyList<Contact>()
                 val who = (cmd as? Command.Call)?.who ?: (cmd as? Command.Message)?.who
                 if (who != null) {
-                    contact = actions.findContact(who)
+                    choices = actions.findContacts(who)
+                    contact = choices.firstOrNull()
                     if (contact == null) {
                         if (!actions.hasContactsPermission() && who.count { it.isDigit() } < 3) {
                             retryAfterPermission = { viewModelScope.launch { runCommand(cmd, te, question, lastAnswer) } }
@@ -471,9 +473,14 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val p = Confirm.describe(cmd, contact, te, actions::timeText)
-                _ui.update { it.copy(pendingAction = PendingAction(cmd, p.first, p.second, contact, te, lastAnswer)) }
+                _ui.update { it.copy(pendingAction = PendingAction(cmd, p.first, p.second, contact, te, lastAnswer, choices)) }
                 respond(
-                    if (te) "${p.first}? అవును అని చెప్పు లేదా Confirm నొక్కు." else "${p.first}? Say yes or tap Confirm.",
+                    when {
+                        choices.size > 1 && te -> "${choices.size} కాంటాక్ట్‌లు దొరికాయి. సరైనది ఎంచుకుని Confirm నొక్కు."
+                        choices.size > 1 -> "I found ${choices.size} matching contacts. Pick the right one, then tap Confirm."
+                        te -> "${p.first}? అవును అని చెప్పు లేదా Confirm నొక్కు."
+                        else -> "${p.first}? Say yes or tap Confirm."
+                    },
                     te, CharacterState.EXPLAINING, ReplyCategory.CONFIRM,
                 )
             }
@@ -496,6 +503,13 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         val p = _ui.value.pendingAction ?: return
         _ui.update { it.copy(pendingAction = null) }
         viewModelScope.launch { execute(p.command, p.te, p.lastAnswer, p.contact) }
+    }
+
+    /** You picked a different matching contact in the confirmation dialog. */
+    fun chooseContact(c: Contact) {
+        val p = _ui.value.pendingAction ?: return
+        val d = Confirm.describe(p.command, c, p.te, actions::timeText)
+        _ui.update { it.copy(pendingAction = p.copy(contact = c, title = d.first, detail = d.second)) }
     }
 
     fun cancelAction() {

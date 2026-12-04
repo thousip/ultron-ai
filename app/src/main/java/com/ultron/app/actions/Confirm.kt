@@ -24,8 +24,9 @@ object Confirm {
         }
         is Command.Message -> {
             val n = contact?.name ?: c.who
-            (if (te) "$n కి మెసేజ్ సిద్ధం చేయనా" else "Prepare a message to $n") to
-                "Number: ${contact?.number ?: "?"}\nText: \"${c.text}\"\nYour SMS app opens with this text. YOU press Send. ULTRON never sends by itself."
+            val app = if (c.whatsapp) "WhatsApp" else "your SMS app"
+            (if (te) "$n కి ${if (c.whatsapp) "వాట్సాప్ " else ""}మెసేజ్ సిద్ధం చేయనా" else "Prepare a ${if (c.whatsapp) "WhatsApp " else ""}message to $n") to
+                "Number: ${contact?.number ?: "?"}\nText: \"${c.text}\"\n${app.replaceFirstChar { it.uppercase() }} opens with this text. YOU press Send. ULTRON never sends by itself."
         }
         is Command.Forget -> (if (te) "\"${c.about}\" గురించి జ్ఞాపకాలు తొలగించనా" else "Delete memories about \"${c.about}\"") to
             "Matching memories are deleted from this phone. This can't be undone."

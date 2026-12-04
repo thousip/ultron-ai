@@ -70,7 +70,7 @@ class ActionExecutor(private val ctx: Context) {
             Command.ReadClipboard -> readClipboard(te)
             Command.ShareLastReply -> share(lastReply, te)
             is Command.Call -> dial(contact, te)
-            is Command.Message -> sms(contact, c.text, te)
+            is Command.Message -> if (c.whatsapp) whatsapp(contact, c.text, te) else sms(contact, c.text, te)
             is Command.Remember -> remember(c.text, te)
             Command.ListMemories -> listMemories(te)
             is Command.Forget -> forget(c.about, te)
@@ -330,11 +330,11 @@ class ActionExecutor(private val ctx: Context) {
     // ---------- calls & messages (M8): you always press Call / Send yourself ----------
     fun hasContactsPermission() = ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
-    /** A typed number, or a contact match. Returns null if nothing found. Needs Contacts permission for names. */
-    suspend fun findContact(who: String): Contact? = withContext(Dispatchers.IO) {
+    /** A typed number, or up to 3 contact matches (different numbers). Needs Contacts permission for names. */
+    suspend fun findContacts(who: String): List<Contact> = withContext(Dispatchers.IO) {
         val digits = who.filter { it.isDigit() || it == '+' }
-        if (digits.count { it.isDigit() } >= 3) return@withContext Contact(digits, digits)
-        if (!hasContactsPermission()) return@withContext null
+        if (digits.count { it.isDigit() } >= 3) return@withContext listOf(Contact(digits, digits))
+        if (!hasContactsPermission()) return@withContext emptyList()
         val names = (listOf(who) + (FAMILY[who.trim()] ?: emptyList())).distinct()
         for (n in names) {
             val found = mutableListOf<Contact>()
@@ -342,11 +342,11 @@ class ActionExecutor(private val ctx: Context) {
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?", arrayOf("%$n%"), null,
-            )?.use { cur -> while (cur.moveToNext() && found.size < 20) found += Contact(cur.getString(0) ?: "", cur.getString(1) ?: "") }
-            val best = found.firstOrNull { it.name.equals(n, ignoreCase = true) } ?: found.minByOrNull { it.name.length }
-            if (best != null && best.number.isNotBlank()) return@withContext best
+            )?.use { cur -> while (cur.moveToNext() && found.size < 50) found += Contact(cur.getString(0) ?: "", cur.getString(1) ?: "") }
+            val best = ContactRules.pick(n, found)
+            if (best.isNotEmpty()) return@withContext best
         }
-        null
+        emptyList()
     }
 
     private fun dial(c: Contact?, te: Boolean): ActionResult {
@@ -355,6 +355,17 @@ class ActionExecutor(private val ctx: Context) {
             ActionResult(true, false, s(te, "Opened the dialer with ${c.name}'s number. Press the call button to call. I never call by myself.",
                 "${c.name} నంబర్‌తో డయలర్ తెరిచాను. కాల్ చేయడానికి కాల్ బటన్ నొక్కు."))
         } else fail(s(te, "I couldn't open the dialer.", "డయలర్ తెరవలేకపోయాను."))
+    }
+
+    private fun whatsapp(c: Contact?, text: String, te: Boolean): ActionResult {
+        c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
+        if (SafetyGate.isSensitiveText(text)) return fail(blockedMessage(te))
+        val uri = Uri.parse("https://wa.me/" + ContactRules.whatsappNumber(c.number) + "?text=" + Uri.encode(text))
+        val opened = start(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp")) ||
+            start(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp.w4b"))
+        return if (opened) ActionResult(true, false, s(te, "Opened WhatsApp with the text ready for ${c.name}. Press Send to send it. I never send by myself.",
+            "${c.name} కి వాట్సాప్ మెసేజ్ సిద్ధం చేశాను. పంపడానికి Send నొక్కు."))
+        else fail(s(te, "WhatsApp isn't installed, so nothing was sent.", "వాట్సాప్ లేదు, ఏమీ పంపలేదు."))
     }
 
     private fun sms(c: Contact?, text: String, te: Boolean): ActionResult {

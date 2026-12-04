@@ -17,8 +17,8 @@ sealed interface Command {
     data object ShareLastReply : Command
     /** M8: opens the dialer with the number filled in; you press Call yourself. */
     data class Call(val who: String) : Command
-    /** M8: opens your SMS app with the text filled in; you press Send yourself. */
-    data class Message(val who: String, val text: String) : Command
+    /** M8: opens your SMS app (or WhatsApp) with the text filled in; you press Send yourself. */
+    data class Message(val who: String, val text: String, val whatsapp: Boolean = false) : Command
     /** M6 local memory. Forget / ForgetAll delete data, so they always ask first. */
     data class Remember(val text: String) : Command
     data object ListMemories : Command

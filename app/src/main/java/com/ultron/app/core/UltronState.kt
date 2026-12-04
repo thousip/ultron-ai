@@ -120,6 +120,7 @@ data class PendingAction(
     val contact: Contact?,
     val te: Boolean,
     val lastAnswer: String?,
+    val choices: List<Contact> = emptyList(),   // several contacts matched: you pick one
 )
 
 const val DEFAULT_CHARACTER = "builtin_core"

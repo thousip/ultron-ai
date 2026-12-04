@@ -184,14 +184,23 @@ object CommandRouter {
     }
 
     // ---------- calls and messages (M8: always confirmed, you press Call/Send yourself) ----------
-    private fun callOrMessage(t: String): Command? {
+    private fun callOrMessage(raw: String): Command? {
+        // "… on whatsapp" / "whatsapp ravi saying hi" → WhatsApp, otherwise SMS.
+        val wa = Regex("(^whatsapp |\\s+(?:on|via|in|through) whatsapp\\b|వాట్సాప్‌లో |వాట్సాప్ లో )").containsMatchIn(raw)
+        val t = raw.replace(Regex("\\s+(?:on|via|in|through) whatsapp\\b"), "").replace(Regex("^whatsapp "), "message ")
+            .replace("వాట్సాప్‌లో ", "").replace("వాట్సాప్ లో ", "")
+        fun msg(who: String, text: String) = Command.Message(who.trim(), text.trim(), wa)
+        // Telugu: "రవికి నేను లేట్ అవుతాను అని మెసేజ్ పంపు"
+        Regex("^(\\S+?)(?:కి|కు)\\s+(.+?)\\s+అని\\s+(?:మెసేజ్|మెసేజ్‌|సందేశం|message)\\s*(?:పంపు|పెట్టు|చేయి|పంపండి)$").find(t)?.let {
+            return msg(it.groupValues[1], it.groupValues[2])
+        }
         Regex("^(?:call|phone|dial|ring)\\s+(.+)$").find(t)?.let { return Command.Call(it.groupValues[1].removePrefix("to ").trim()) }
         Regex("^(.+?)\\s*(?:కి|కు)?\\s*(?:కాల్ చేయి|కాల్ చెయ్యి|ఫోన్ చేయి|call cheyyi|call chey)$").find(t)?.let { return Command.Call(it.groupValues[1].trim()) }
         Regex("^(?:send\\s+)?(?:a\\s+)?(?:message|text|sms|msg)\\s+(?:to\\s+)?(\\S+(?:\\s\\S+)?)\\s+(?:saying|that|:)\\s*(.+)$").find(t)?.let {
-            return Command.Message(it.groupValues[1].trim(), it.groupValues[2].trim())
+            return msg(it.groupValues[1], it.groupValues[2])
         }
         Regex("^(?:text|message|tell)\\s+(\\S+)\\s+(?:that\\s+)?(.+)$").find(t)?.takeIf { has(t, "text", "message") }?.let {
-            return Command.Message(it.groupValues[1].trim(), it.groupValues[2].trim())
+            return msg(it.groupValues[1], it.groupValues[2])
         }
         return null
     }

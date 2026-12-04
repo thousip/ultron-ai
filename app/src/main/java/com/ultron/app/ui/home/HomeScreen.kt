@@ -236,7 +236,23 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { vm.cancelAction() },
             title = { Text(p.title + "?") },
-            text = { Text(p.detail) },
+            text = {
+                Column {
+                    Text(p.detail)
+                    if (p.choices.size > 1) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Which one?", color = UltronColors.Red, fontWeight = FontWeight.Bold)
+                        p.choices.forEach { c ->
+                            val picked = c == p.contact
+                            Text(
+                                (if (picked) "● " else "○ ") + "${c.name} · ${c.number}",
+                                color = if (picked) Color.White else UltronColors.TextDim,
+                                modifier = Modifier.fillMaxWidth().clickable { vm.chooseContact(c) }.padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            },
             confirmButton = { TextButton(onClick = { vm.confirmAction() }) { Text("Confirm", color = UltronColors.Red) } },
             dismissButton = { TextButton(onClick = { vm.cancelAction() }) { Text("Cancel") } },
         )
