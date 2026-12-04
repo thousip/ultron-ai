@@ -50,7 +50,7 @@ jobs:
         env:
           ULTRON_KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
           ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
-        run: gradle assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Name the APK
         run: |
