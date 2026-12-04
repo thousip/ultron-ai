@@ -127,6 +127,12 @@ sealed interface Command {
     data class MemorySearch(val query: String) : Command
     data class MemoryUpdate(val about: String, val text: String) : Command
 
+    // ----- Security guardian (Feature 19) -----
+    data object SecurityCheck : Command
+    /** [url] null = the link you copied. Checked offline. */
+    data class LinkCheck(val url: String?) : Command
+    data object SecurityTips : Command
+
     /** Recognised but never allowed (payments, banking, OTPs, passwords). */
     data class Blocked(val reason: String) : Command
 }

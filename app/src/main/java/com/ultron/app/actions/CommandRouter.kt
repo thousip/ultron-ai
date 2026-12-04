@@ -20,6 +20,7 @@ object CommandRouter {
         if (t.isEmpty()) return null
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
         screen(t)?.let { return it }   // before memory: "forget what you read" is about the screen
+        GuardRouter.parse(t)?.let { return it }   // "is this link safe …" must not be blocked for mentioning a bank
         LifeRouter.memory(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         memory(t)?.let { return if (it is Command.Remember && SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         // Decision D11: writing down a reminder or list item that MENTIONS money ("pay rent") is allowed;

@@ -285,6 +285,12 @@ fun SettingsScreen(
             if (ui.filesFolder != null) Chip("Remove access", false) { vm.forgetFilesFolder() }
         }
 
+        Section("Security")
+        Info("Say \"security check\" to hear what ULTRON can use and what changed since last time; \"is this link safe …\" or " +
+            "\"check the link I copied\" for an offline scam-link check; \"security tips\". \"Emergency stop\" turns off listening and phone control at once. " +
+            "ULTRON never pays, never sends messages or calls by itself, never reads OTPs or passwords, and keeps memory, lists, projects and money notes encrypted on this phone.")
+        Item("Run security check", onClick = { vm.handleUserText("security check") })
+
         Section("Screen awareness · optional")
         Info("OFF by default. When you turn on \"ULTRON screen reader\" in Android Accessibility, ULTRON reads the screen ONLY when you press " +
             "the accessibility button/shortcut in the app you want read — once, never in the background. Passwords, banking/payment apps and " +

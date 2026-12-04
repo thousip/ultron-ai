@@ -283,3 +283,18 @@ object LifeRouter {
         return null
     }
 }
+
+/** Phrases for the security guardian (Feature 19). */
+object GuardRouter {
+    fun parse(t: String): Command? {
+        if (Regex("^(?:run (?:a )?)?security check$|^check (?:my |ultron's |your )?(?:permissions|access|security)$|^(?:what|which) permissions (?:do you|does ultron) have$|^privacy check$").matches(t)) return Command.SecurityCheck
+        if (Regex("^(?:check|scan) (?:the )?(?:link|url) i copied$|^is the (?:link|url) i copied safe$|^check (?:my )?clipboard(?: link)?$").matches(t)) return Command.LinkCheck(null)
+        Regex("^(?:is this (?:link|url|website|site) safe|check (?:this |the )?(?:link|url|website|site)|is (.+?) safe)[:,]? ?(.*)$").find(t)?.let { m ->
+            val rest = (m.groupValues[1] + " " + m.groupValues[2]).trim()
+            val link = com.ultron.app.security.SecurityRules.findLink(rest) ?: return if (rest.isEmpty()) Command.LinkCheck(null) else null
+            return Command.LinkCheck(link)
+        }
+        if (Regex("^(?:security|safety|scam|privacy) tips$|^how (?:can|do) i stay safe(?: online)?$").matches(t)) return Command.SecurityTips
+        return null
+    }
+}

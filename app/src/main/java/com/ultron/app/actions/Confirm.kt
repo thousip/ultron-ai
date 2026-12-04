@@ -105,6 +105,9 @@ object Confirm {
         is Command.CallNote, is Command.CallNotesRead -> "Call notes…"
         is Command.MemorySearch -> "Searching memory…"
         is Command.MemoryUpdate -> "Updating memory…"
+        Command.SecurityCheck -> "Checking ULTRON's access…"
+        is Command.LinkCheck -> "Checking the link…"
+        Command.SecurityTips -> "Safety tips…"
         else -> "Working…"
     }
 }

@@ -239,6 +239,31 @@ class FeatureExecutor(private val ctx: Context) {
             else memory.update(hit.id, c.text)?.let { ok(s(te, "Updated. I now remember: ${com.ultron.app.memory.MemoryRules.toYou(it.text)}.", "మార్చాను.")) }
                 ?: fail(s(te, "Couldn't update it.", "మార్చలేకపోయాను."))
         }
+        // ----- Feature 19: security guardian -----
+        Command.SecurityCheck -> {
+            val now = accessMap()
+            val old = com.ultron.app.security.SecurityRules.decode(prefs.securitySnapshot)
+            val changed = com.ultron.app.security.SecurityRules.changes(old, now, te)
+            prefs.securitySnapshot = com.ultron.app.security.SecurityRules.encode(now)
+            val on = now.filterValues { it }.keys; val off = now.filterValues { !it }.keys
+            ok(s(te, "ULTRON can use: ${on.joinToString(", ").ifEmpty { "nothing special" }}. Off: ${off.joinToString(", ")}. ",
+                "ULTRON వాడగలిగేవి: ${on.joinToString(", ")}. ఆఫ్: ${off.joinToString(", ")}. ") +
+                when {
+                    old.isEmpty() -> s(te, "I'll tell you next time if anything changes.", "తర్వాత మార్పులు చెబుతాను.")
+                    changed.isEmpty() -> s(te, "Nothing changed since the last check.", "గత చెక్ నుండి మార్పు లేదు.")
+                    else -> s(te, "Changed since the last check: ", "మార్పులు: ") + changed.joinToString("; ") + "."
+                } + s(te, " Turn things off in Settings or Android → Apps → ULTRON.", ""))
+        }
+        is Command.LinkCheck -> {
+            val link = c.url ?: run {
+                val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                com.ultron.app.security.SecurityRules.findLink(text)
+            }
+            if (link == null) fail(s(te, "I didn't find a link. Copy the link first, or say \"is this link safe\" followed by it.", "లింక్ కనపడలేదు. ముందు కాపీ చేయి."))
+            else ok(com.ultron.app.security.SecurityRules.verdictText(com.ultron.app.security.SecurityRules.check(link), te))
+        }
+        Command.SecurityTips -> ok(com.ultron.app.security.SecurityRules.TIPS.shuffled().take(3).joinToString(" "))
         // ----- Feature 07: public GitHub info -----
         is Command.DevStatus -> {
             val repo = prefs.devRepo
@@ -260,6 +285,26 @@ class FeatureExecutor(private val ctx: Context) {
         val src = StudioRules.pageUrl(title, teWiki)
         return if (ex == null) ok(s(teWiki, "Wikipedia's page \"$title\" has several meanings; say the topic more exactly. Source: $src", "మరింత స్పష్టంగా చెప్పు. $src"))
         else ok(StudioRules.shorten(ex) + "\n" + s(teWiki, "Source: Wikipedia — $src", "మూలం: వికీపీడియా — $src"))
+    }
+
+    /** What ULTRON can currently use (Feature 19 dashboard). Read from Android, not assumed. */
+    fun accessMap(): Map<String, Boolean> {
+        fun perm(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(ctx, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val panels = com.ultron.app.panels.PanelSource(ctx)
+        return linkedMapOf(
+            "Microphone" to perm(android.Manifest.permission.RECORD_AUDIO),
+            "Contacts" to perm(android.Manifest.permission.READ_CONTACTS),
+            "Showing notifications" to (ctx.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() == true),
+            "Reading notifications" to panels.notificationAccess(),
+            "Usage access" to panels.usageAccess(),
+            "Accessibility (screen)" to ScreenReaderService.enabled.value,
+            "Phone control" to prefs.phoneControl,
+            "Wake word" to prefs.wakeEnabled,
+            "Cloud AI" to prefs.cloudAi,
+            "Online speech" to prefs.onlineSpeech,
+            "Wikipedia research" to prefs.onlineResearch,
+            "Files folder" to prefs.filesFolder.isNotBlank(),
+        )
     }
 
     val projects = ProjectStore(ctx)

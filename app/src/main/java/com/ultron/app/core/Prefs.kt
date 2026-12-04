@@ -89,4 +89,8 @@ class Prefs(context: Context) {
     var onlineResearch: Boolean
         get() = p.getBoolean("online_research", false)
         set(v) = p.edit().putBoolean("online_research", v).apply()
+    /** Feature 19: what ULTRON could use at the last security check (to report changes). */
+    var securitySnapshot: String
+        get() = p.getString("security_snapshot", "") ?: ""
+        set(v) = p.edit().putString("security_snapshot", v).apply()
 }
