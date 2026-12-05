@@ -45,6 +45,16 @@ sealed interface Command {
     data object ScreenActions : Command
     /** Media keys sent to whatever app is playing (Android's standard media buttons). */
     data class Media(val op: MediaOp) : Command
+    /** Media agent: what is playing now (title/artist from Android's media session). */
+    data object MediaNowPlaying : Command
+    /** Media agent: resume the last paused song, in [app] if named ("resume Spotify", "play my last paused song"). */
+    data class MediaResume(val app: String? = null) : Command
+    /** Media agent: "play Arijit Singh on Spotify" — Android's play-from-search, checked through the media session. */
+    data class PlaySearch(val query: String, val app: String? = null) : Command
+    /** Search inside an app: YouTube, Spotify, Play Store, Chrome/web, Maps. */
+    data class AppSearch(val app: String, val query: String) : Command
+    /** Maps: "find a petrol station near me" — a map search (your maps app uses your location, ULTRON doesn't). */
+    data class PlaceSearch(val query: String) : Command
     /** Opens turn-by-turn directions in your maps app; YOU press Start. */
     data class Navigate(val destination: String) : Command
     /** Several commands said together with "then". Each step is checked by the SafetyGate on its own. */

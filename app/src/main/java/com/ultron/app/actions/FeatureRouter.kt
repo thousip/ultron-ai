@@ -63,7 +63,7 @@ object FeatureRouter {
             Regex("^(?:play|resume)$m$|^(?:resume|continue)(?: the)? (?:music|song|video|playback)$").matches(t) -> MediaOp.PLAY
             Regex("^(?:pause|stop)(?: the)? (?:music|song|track|video|media|audio|playback)$|^pause$").matches(t) -> MediaOp.PAUSE
             Regex("^(?:next|skip)(?: the)?(?: song| track| video)?$|^(?:play )?(?:the )?next (?:song|track|video)$|^skip (?:this )?(?:song|track)$").matches(t) -> MediaOp.NEXT
-            Regex("^(?:previous|last|go back a)(?: song| track| video)?$|^(?:play )?(?:the )?previous (?:song|track|video)$").matches(t) -> MediaOp.PREVIOUS
+            Regex("^(?:previous|last|go back a)(?: song| track| video)?$|^(?:go |skip )?(?:back )?to (?:the )?previous (?:song|track|video)$|^(?:play )?(?:the )?previous (?:song|track|video)$").matches(t) -> MediaOp.PREVIOUS
             Regex("^(?:play ?/ ?pause|toggle (?:the )?(?:music|playback))$").matches(t) -> MediaOp.PLAY_PAUSE
             t in setOf("పాట ఆపు", "మ్యూజిక్ ఆపు") -> MediaOp.PAUSE
             t in setOf("పాట ప్లే చేయి", "మ్యూజిక్ ప్లే చేయి") -> MediaOp.PLAY

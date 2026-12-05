@@ -11,6 +11,12 @@ object CommandRouter {
         if (t.isEmpty()) return null
         FeatureRouter.control(t)?.let { return it }
         FeatureRouter.routines(t)?.let { return it }
+        GoalRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
+        // "open YouTube and scroll down": two commands joined with "and", when both halves are commands.
+        Regex("^(.+?) and (?:then )?(.+)$").find(t)?.takeIf { t.startsWith("open ") || t.startsWith("launch ") }?.let { m ->
+            val a = parseOne(m.groupValues[1]); val b = parseOne(m.groupValues[2])
+            if (a != null && b != null && a !is Command.Chain && b !is Command.Chain) return Command.Chain(listOf(a, b))
+        }
         if (t.contains("then") || t.contains("after that") || t.contains("తర్వాత")) FeatureRouter.chain(t) { parseOne(it) }?.let { return it }
         return parseOne(t)
     }
@@ -218,8 +224,11 @@ object CommandRouter {
     }
 
     // ---------- calls and messages (M8: always confirmed, you press Call/Send yourself) ----------
-    private fun callOrMessage(raw: String): Command? {
+    private fun callOrMessage(raw0: String): Command? {
         // "… on whatsapp" / "whatsapp ravi saying hi" → WhatsApp, otherwise SMS.
+        // "prepare / draft / write a WhatsApp message to Ravi …" = "message Ravi … on WhatsApp".
+        val raw = raw0.replace(Regex("^(?:prepare|draft|write|compose|create|send)\\s+(?:a\\s+)?(?:new\\s+)?(whatsapp\\s+)?(message|text|msg|sms)\\b"), "$2")
+            .let { if (Regex("^(?:prepare|draft|write|compose|create|send)\\s+(?:a\\s+)?(?:new\\s+)?whatsapp\\s+(?:message|text|msg)").containsMatchIn(raw0)) "$it on whatsapp" else it }
         val wa = Regex("(^whatsapp |\\s+(?:on|via|in|through) whatsapp\\b|వాట్సాప్‌లో |వాట్సాప్ లో )").containsMatchIn(raw)
         val t = raw.replace(Regex("\\s+(?:on|via|in|through) whatsapp\\b"), "").replace(Regex("^whatsapp "), "message ")
             .replace("వాట్సాప్‌లో ", "").replace("వాట్సాప్ లో ", "")
@@ -233,6 +242,8 @@ object CommandRouter {
         Regex("^(?:send\\s+)?(?:a\\s+)?(?:message|text|sms|msg)\\s+(?:to\\s+)?(\\S+(?:\\s\\S+)?)\\s+(?:saying|that|:)\\s*(.+)$").find(t)?.let {
             return msg(it.groupValues[1], it.groupValues[2])
         }
+        // No text yet: "message Ravi" / "prepare a message to my friend" → opens the draft empty; you type and press Send.
+        Regex("^(?:message|text|sms|msg)\\s+(?:to\\s+)?((?:my\\s+)?\\S+)$").find(t)?.let { return msg(it.groupValues[1], "") }
         Regex("^(?:text|message|tell)\\s+(\\S+)\\s+(?:that\\s+)?(.+)$").find(t)?.takeIf { has(t, "text", "message") }?.let {
             return msg(it.groupValues[1], it.groupValues[2])
         }

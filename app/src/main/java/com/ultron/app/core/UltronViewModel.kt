@@ -779,7 +779,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             },
             "Microphone" to if (granted(android.Manifest.permission.RECORD_AUDIO)) "allowed ✓" else "not allowed (asked when you tap the mic)",
             "Contacts" to if (granted(android.Manifest.permission.READ_CONTACTS)) "allowed ✓" else "not allowed (asked when you say \"call …\")",
-            "Notification access" to if (notifAccess) "allowed ✓" else "off (only for reading notifications)",
+            "Notification access" to if (notifAccess) "allowed ✓" else "off (needed to read notifications and to see, resume and check songs)",
             "Camera" to "not needed: ULTRON opens your camera app",
             "Location" to "not needed: ULTRON never reads your location",
             "Last phone action" to (last ?: "none yet"),
@@ -1188,12 +1188,14 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     /** "stop": quiet now. Stops speaking, listening, running steps. Settings stay as they are. */
     fun stopAll(te: Boolean = _ui.value.lang == VoiceLang.TELUGU) {
         listenAfterSpeech = false
+        // A Gemini answer still on its way belongs to an older turn now, so it is dropped instead of spoken.
+        if (_ui.value.cloudBusy) { turnSeq++; busyTurn = -1L; DiagLog.add(DiagLog.Cat.CLOUD, "Stop: pending answer cancelled") }
         chainJob?.cancel(); chainJob = null
         buildWatch?.cancel(); buildWatch = null
         if (agents.cancelAll(System.currentTimeMillis()) > 0) { saveAgents(); DiagLog.add(DiagLog.Cat.SYSTEM, "Stop: agents cancelled") }
         speechOut.stop()
         speechIn.stop()
-        _ui.update { it.copy(listening = false, partial = "", level = 0f, chainRunning = false, progress = null, state = CharacterState.IDLE) }
+        _ui.update { it.copy(listening = false, partial = "", level = 0f, chainRunning = false, progress = null, cloudBusy = false, state = CharacterState.IDLE) }
         WakeBus.requestResume()
         showMessage(if (te) "ఆపేశాను." else "Stopped.")
     }

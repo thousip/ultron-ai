@@ -42,6 +42,7 @@ import kotlin.math.roundToInt
 class ActionExecutor(private val ctx: Context) {
     val memory = MemoryStore(ctx)
     val features = com.ultron.app.features.FeatureExecutor(ctx)
+    private val mediaAgent = com.ultron.app.media.MediaAgent(ctx)
 
 
     private fun s(te: Boolean, en: String, tel: String) = if (te) tel else en
@@ -119,7 +120,12 @@ class ActionExecutor(private val ctx: Context) {
             is Command.Forget -> forget(c.about, te)
             Command.ForgetAll -> forgetAll(te)
             is Command.ReadScreen -> readScreen(c.full, te)
-            is Command.Media -> media(c.op, te)
+            is Command.Media -> mediaSession(c.op, te) ?: media(c.op, te)
+            Command.MediaNowPlaying -> nowPlaying(te)
+            is Command.MediaResume -> resume(c.app, te)
+            is Command.PlaySearch -> playSearch(c.query, c.app, te)
+            is Command.AppSearch -> appSearch(c.app, c.query, te)
+            is Command.PlaceSearch -> placeSearch(c.query, te)
             is Command.Navigate -> navigate(c.destination, te)
             is Command.Nav -> if (c.op == NavOp.HOME && (ScreenReaderService.instance == null || !com.ultron.app.core.Prefs(ctx).phoneControl)) homeIntent(te) else features.run(c, te)
             Command.ForgetScreen -> { ScreenReaderService.snapshot.value = null; ok(s(te, "Done. I forgot what I read from your screen.", "స్క్రీన్ నుండి చదివినది మర్చిపోయాను.")) }
@@ -249,8 +255,199 @@ class ActionExecutor(private val ctx: Context) {
         val q = Uri.encode(dest)
         val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q"))
         val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q"))
-        return if (start(nav) || start(geo)) ok(s(te, "Opening directions to $dest. Check the place, then press Start.", "$dest కి దారి తెరుస్తున్నాను. చూసుకుని Start నొక్కు."), verified = false)
-        else fail(s(te, "I couldn't find a maps app to show directions.", "దారి చూపించడానికి మ్యాప్స్ యాప్ కనిపించలేదు."))
+        val v = launchChecked(nav, null) ?: launchChecked(geo, null)
+            ?: return fail(s(te, "I couldn't find a maps app to show directions.", "దారి చూపించడానికి మ్యాప్స్ యాప్ కనిపించలేదు."))
+        return checked(v, s(te, "Directions", "దారి"), te,
+            s(te, "Opened directions to $dest. Check the place, then press Start.", "$dest కి దారి తెరిచాను. చూసుకుని Start నొక్కు."))
+    }
+
+    /** A launch result in words: [okText] only with evidence; otherwise LaunchRules' honest message. */
+    private fun checked(v: LaunchRules.Verdict, label: String, te: Boolean, okText: String): ActionResult =
+        if (LaunchRules.settled(v)) ok(okText, verified = v == LaunchRules.Verdict.CONFIRMED || v == LaunchRules.Verdict.LIKELY) else LaunchRules.message(v, label, te)
+
+    private fun installed(pkg: String) = ctx.packageManager.getLaunchIntentForPackage(pkg) != null
+
+    /** Package of a music app you named: known id if installed, else an installed app with that name. */
+    private suspend fun musicPackage(app: String?): String? {
+        app ?: return null
+        com.ultron.app.media.MediaRules.packageFor(app)?.takeIf { installed(it) }?.let { return it }
+        val r = AppMatcher.resolve(app, withContext(Dispatchers.IO) { launcherApps() })
+        return (r as? AppMatcher.Resolution.Found)?.pkg
+    }
+
+    private fun noAccessNote(te: Boolean) = s(te,
+        " (To see and check songs I need \"Notification access\" for ULTRON: Alerts panel → Allow.)",
+        " (పాటలు చూడటానికి ULTRON కి \"Notification access\" కావాలి.)")
+
+    // ---------- media agent: Android media sessions (needs Notification access) ----------
+    private fun nowPlaying(te: Boolean): ActionResult {
+        val ss = mediaAgent.sessions() ?: return fail(s(te,
+            "I can't see what's playing yet. Allow \"Notification access\" for ULTRON (Alerts panel → Allow), then ask again.",
+            "ఏం ప్లే అవుతోందో చూడటానికి \"Notification access\" ఇవ్వాలి."))
+        return ok(com.ultron.app.media.MediaRules.nowPlaying(ss, te))
+    }
+
+    /**
+     * Play/pause/next/previous through the playing app's media session, checked afterwards (state or track changed).
+     * Null = no session access or no session: the caller falls back to the plain media key.
+     */
+    private suspend fun mediaSession(op: MediaOp, te: Boolean): ActionResult? {
+        val ss = mediaAgent.sessions() ?: return null
+        val target = com.ultron.app.media.MediaRules.pick(ss) ?: return null
+        val c = mediaAgent.controllerFor(target) ?: return null
+        val tc = c.transportControls
+        val R = com.ultron.app.media.MediaRules
+        return when (op) {
+            MediaOp.PAUSE -> {
+                if (target.state != R.State.PLAYING && target.state != R.State.BUFFERING) return ok(s(te, "Nothing is playing right now.", "ఇప్పుడు ఏదీ ప్లే అవ్వడం లేదు."))
+                tc.pause()
+                if (mediaAgent.waitFor(target.pkg, 2500) { it.state == R.State.PAUSED || it.state == R.State.STOPPED } != null)
+                    ok(s(te, "Paused ${R.describe(target)}.", "${R.describe(target)} ఆపాను."))
+                else fail(s(te, "I asked ${target.app} to pause, but it's still playing.", "${target.app} ఇంకా ప్లే అవుతోంది."))
+            }
+            MediaOp.PLAY, MediaOp.PLAY_PAUSE -> {
+                if (op == MediaOp.PLAY_PAUSE && target.state == R.State.PLAYING) return mediaSession(MediaOp.PAUSE, te)
+                if (target.state == R.State.PLAYING) return ok(s(te, "Already playing ${R.describe(target)} in ${target.app}.", "${R.describe(target)} ఇప్పటికే ప్లే అవుతోంది."))
+                tc.play()
+                val now = mediaAgent.waitFor(target.pkg, 3000) { it.state == R.State.PLAYING }
+                if (now != null) ok(s(te, "Playing ${R.describe(now)} in ${now.app}.", "${now.app} లో ${R.describe(now)} ప్లే అవుతోంది."))
+                else fail(s(te, "I asked ${target.app} to play, but it didn't start.", "${target.app} ప్లే అవ్వలేదు."))
+            }
+            MediaOp.NEXT, MediaOp.PREVIOUS -> {
+                if (op == MediaOp.NEXT) tc.skipToNext() else tc.skipToPrevious()
+                val now = mediaAgent.waitFor(target.pkg, 3000) { R.changed(target, it) }
+                if (now != null) ok(s(te, "Now playing ${R.describe(now)}.", "ఇప్పుడు ${R.describe(now)}."))
+                // "previous" often restarts the same song first: that's a real, observable result too.
+                else if (op == MediaOp.PREVIOUS) ok(s(te, "Sent \"previous\" to ${target.app}. It may have restarted ${R.describe(target)}; say it again for the song before.", "\"previous\" పంపాను."), verified = false)
+                else fail(s(te, "I asked ${target.app} to skip, but the song didn't change.", "పాట మారలేదు."))
+            }
+        }
+    }
+
+    /**
+     * "Play my last paused song" / "open Spotify and play my last paused song".
+     * 1) a paused session (in that app) → play it and check it plays; 2) open the app, wait for its session, play;
+     * 3) send Android's Play media button (music apps resume their last track) and check; 4) say honestly it failed.
+     */
+    private suspend fun resume(app: String?, te: Boolean): ActionResult {
+        val R = com.ultron.app.media.MediaRules
+        val pkg = musicPackage(app)
+        if (app != null && pkg == null) return fail(s(te, "$app isn't installed on this phone.", "$app ఈ ఫోన్‌లో లేదు."))
+        val appName = app?.replaceFirstChar { it.uppercase() } ?: s(te, "your music app", "మ్యూజిక్ యాప్")
+        var ss = mediaAgent.sessions()
+        val access = ss != null
+        com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.PHONE, "resume ${pkg ?: "any"}: session access ${if (access) "yes (${ss!!.size})" else "no"}")
+
+        // 1) An existing session.
+        R.pick(ss.orEmpty(), pkg)?.let { target ->
+            if (target.state == R.State.PLAYING) return ok(s(te, "${R.describe(target)} is already playing in ${target.app}.", "${R.describe(target)} ఇప్పటికే ప్లే అవుతోంది."))
+            mediaAgent.controllerFor(target)?.transportControls?.play()
+            mediaAgent.waitFor(target.pkg, 3500) { it.state == R.State.PLAYING }?.let {
+                return ok(s(te, "Resumed ${R.describe(it)} in ${it.app}.", "${it.app} లో ${R.describe(it)} మళ్ళీ ప్లే చేశాను."))
+            }
+        }
+        // 2) Open the app so it creates its session (its last track), then play.
+        if (pkg != null && (ss == null || ss.none { it.pkg == pkg })) {
+            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) launchChecked(intent, pkg)
+            if (access) mediaAgent.waitFor(pkg, 5000) { true }?.let { found ->
+                if (found.state != R.State.PLAYING) mediaAgent.controllerFor(found)?.transportControls?.play()
+                mediaAgent.waitFor(pkg, 3500) { it.state == R.State.PLAYING }?.let {
+                    return ok(s(te, "Opened ${it.app} and resumed ${R.describe(it)}.", "${it.app} తెరిచి ${R.describe(it)} ప్లే చేశాను."))
+                }
+            }
+        }
+        // 3) The standard Play button, like a headset: the last music app resumes its last track.
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        if (access) {
+            mediaAgent.waitFor(pkg, 3500) { it.state == R.State.PLAYING }?.let {
+                return ok(s(te, "Resumed ${R.describe(it)} in ${it.app}.", "${it.app} లో ${R.describe(it)} ప్లే చేశాను."))
+            }
+        } else {
+            delay(1500)
+            if (am?.isMusicActive == true) return ok(s(te, "Music is playing again, but I can't see which song.", "మ్యూజిక్ మళ్ళీ ప్లే అవుతోంది.") + noAccessNote(te), verified = false)
+        }
+        // 4) Honest failure + what to do next.
+        return fail(s(te,
+            "I couldn't find a paused song to resume in $appName. Want something else? Say \"play\" and a song or artist${app?.let { " on $it" } ?: ""}.",
+            "$appName లో ఆపిన పాట దొరకలేదు. వేరే పాట కావాలంటే \"play\" అని పాట పేరు చెప్పు.") + if (access) "" else noAccessNote(te))
+    }
+
+    /**
+     * "Play Arijit Singh on Spotify": Android's standard play-from-search request (MEDIA_PLAY_FROM_SEARCH), then a
+     * check that the app is really playing. If it doesn't start, ULTRON opens the app's own search instead.
+     */
+    private suspend fun playSearch(query: String, app: String?, te: Boolean): ActionResult {
+        val R = com.ultron.app.media.MediaRules
+        val pkg = musicPackage(app) ?: if (app == null) R.DEFAULT_ORDER.mapNotNull { R.packageFor(it) }.firstOrNull { installed(it) } else null
+        if (app != null && pkg == null) return fail(s(te, "$app isn't installed on this phone.", "$app ఈ ఫోన్‌లో లేదు."))
+        val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(SearchManager.QUERY, query).putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+        pkg?.let { i.setPackage(it) }
+        val before = mediaAgent.sessions()
+        if (!start(i)) {
+            return if (pkg != null) appSearch(R.KNOWN.entries.firstOrNull { it.value == pkg }?.key ?: (app ?: "music"), query, te)
+            else fail(s(te, "No music app on this phone accepts \"play\" requests. Install Spotify or YouTube Music, or say \"search YouTube for $query\".", "పాటలు ప్లే చేసే యాప్ లేదు."))
+        }
+        if (before == null) {
+            delay(3000)
+            val am = ctx.getSystemService(android.media.AudioManager::class.java)
+            return if (am?.isMusicActive == true) ok(s(te, "Something started playing for \"$query\", but I can't see which song.", "\"$query\" కోసం ఏదో ప్లే అవుతోంది.") + noAccessNote(te), verified = false)
+            else fail(s(te, "I asked for \"$query\", but I can't confirm anything started.", "\"$query\" అడిగాను, కానీ ప్లే అయిందో చెప్పలేను.") + noAccessNote(te))
+        }
+        val now = mediaAgent.waitFor(pkg, 8000) { it.state == R.State.PLAYING && (before.none { b -> b.pkg == it.pkg && b.title == it.title && b.state == R.State.PLAYING }) }
+        if (now != null) return ok(s(te, "Playing ${R.describe(now)} in ${now.app}.", "${now.app} లో ${R.describe(now)} ప్లే అవుతోంది."))
+        // Recovery: open the app's search so you can pick.
+        val key = R.KNOWN.entries.firstOrNull { it.value == pkg }?.key
+        if (key == "spotify" || key == "youtube music") {
+            val r = appSearch(key, query, te)
+            if (r.success) return ActionResult(true, r.verified, s(te, "${key.replaceFirstChar { it.uppercase() }} didn't start playing by itself, so I opened its search for \"$query\". Tap a song.",
+                "\"$query\" కోసం సెర్చ్ తెరిచాను. పాట నొక్కు."))
+        }
+        return fail(s(te, "I asked for \"$query\", but nothing started playing.", "\"$query\" అడిగాను, కానీ ఏదీ ప్లే అవ్వలేదు."))
+    }
+
+    /** Search inside an app with that app's own search screen. Results are the app's real results; ULTRON invents none. */
+    private suspend fun appSearch(app: String, query: String, te: Boolean): ActionResult {
+        val q = Uri.encode(query)
+        val (pkg, intents) = when (app.lowercase()) {
+            "youtube" -> "com.google.android.youtube" to listOf(
+                Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra(SearchManager.QUERY, query),
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")).setPackage("com.google.android.youtube"))
+            "spotify" -> "com.spotify.music" to listOf(Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$q")).setPackage("com.spotify.music"))
+            "youtube music" -> "com.google.android.apps.youtube.music" to listOf(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=$q")).setPackage("com.google.android.apps.youtube.music"))
+            "play store" -> "com.android.vending" to listOf(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$q")).setPackage("com.android.vending"))
+            else -> null to emptyList()
+        }
+        val label = app.split(" ").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        if (pkg == null) return fail(s(te, "I can't search inside $label. I can search YouTube, Spotify, YouTube Music, the Play Store, Maps or the web.",
+            "$label లో వెతకలేను. YouTube, Spotify, Play Store, Maps, వెబ్‌లో వెతకగలను."))
+        if (!installed(pkg)) {
+            if (app == "youtube") {   // no YouTube app: the same results in the browser
+                val v = launchChecked(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")), null)
+                    ?: return fail(s(te, "YouTube isn't installed and no browser opened.", "YouTube లేదు."))
+                return checked(v, "YouTube", te, s(te, "YouTube isn't installed, so I opened YouTube search for \"$query\" in your browser.", "బ్రౌజర్‌లో YouTube సెర్చ్ తెరిచాను."))
+            }
+            return fail(s(te, "$label isn't installed on this phone.", "$label ఈ ఫోన్‌లో లేదు."))
+        }
+        for (i in intents) {
+            val v = launchChecked(i, pkg) ?: continue
+            val tapHint = if (ScreenReaderService.instance != null) s(te, " Say \"tap\" and a title to open one.", " ఒకటి తెరవడానికి \"tap\" అని పేరు చెప్పు.") else ""
+            return checked(v, label, te, s(te, "Opened $label search for \"$query\".", "$label లో \"$query\" వెతికాను.") + tapHint)
+        }
+        return fail(s(te, "$label didn't accept a search request.", "$label సెర్చ్ అంగీకరించలేదు."))
+    }
+
+    /** Map search ("petrol station near me"): your maps app searches around you; ULTRON never reads your location. */
+    private suspend fun placeSearch(query: String, te: Boolean): ActionResult {
+        val v = launchChecked(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query))), null)
+            ?: return fail(s(te, "I couldn't find a maps app.", "మ్యాప్స్ యాప్ కనిపించలేదు."))
+        return checked(v, s(te, "Maps", "మ్యాప్స్"), te, s(te,
+            "Showing \"$query\" on the map. Your maps app finds the nearest ones; say \"directions to …\" when you've picked one.",
+            "మ్యాప్‌లో \"$query\" చూపిస్తున్నాను."))
     }
 
     // ---------- torch ----------
