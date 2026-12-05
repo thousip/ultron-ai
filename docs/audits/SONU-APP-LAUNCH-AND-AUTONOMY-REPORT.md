@@ -103,7 +103,7 @@ unchanged (CALL_PHONE after confirmation, Contacts, Notification access, Accessi
 ## 7. Build and signing
 - CI **#48** (run 47558154431, `feature/launch-and-library`): `testDebugUnitTest assembleDebug assembleRelease` ✅, lint **0 errors** (74 warnings, none new in the changed files except one existing-style `UseKtx`).
 - Artifacts: **ultron-apk** (`ULTRON-build48.apk`), **ultron-apk-release** (`ULTRON-build48-release.apk`), **lint-report**. Both signed `9a3fe9c9` (CI gate).
-- The final `main` build is listed in section 9.
+- **Final `main` build: CI #49** (commit `050848e`): https://github.com/thousip/ultron-ai/actions/runs/47558800654 ✅. Both APKs are signed `9a3fe9c9`; the manifest shows package `com.ultron.app` and version **0.15.49**. versionCode 49 is above the installed 47, so it installs as an update. Lint: 0 errors.
 
 ## 8. Known limitations
 - A launch counts as CONFIRMED only with Usage access or the screen reader. Without them, SONU says "Opening X".
