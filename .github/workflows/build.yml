@@ -52,7 +52,7 @@ jobs:
         env:
           ULTRON_KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
           ULTRON_KEY_ALIAS: ${{ secrets.ULTRON_KEY_ALIAS }}
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug assembleRelease --stacktrace
 
       # Static analysis: Android lint. A lint ERROR fails the build (quality gate); warnings are reported.
       # The report is uploaded and its error/warning counts are shown in the build summary.
@@ -76,6 +76,8 @@ jobs:
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk "out/ULTRON-build${GITHUB_RUN_NUMBER}.apk"
+          mkdir -p out-release
+          cp app/build/outputs/apk/release/app-release.apk "out-release/ULTRON-build${GITHUB_RUN_NUMBER}-release.apk"
           rm -f "$RUNNER_TEMP/ultron.keystore"
 
       - name: Upload the APK
@@ -85,6 +87,24 @@ jobs:
           path: out/*.apk
           retention-days: 30
 
+      - name: Upload the release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ultron-apk-release
+          path: out-release/*.apk
+          retention-days: 30
+
+      # Release gate: BOTH APKs must carry the ULTRON certificate, or the build fails (an APK signed with any other key
+      # can't update the installed app and would force an uninstall, which deletes your data).
+      - name: Verify the ULTRON signature on both APKs
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          for f in out/*.apk out-release/*.apk; do
+            CERT=$("$BT/apksigner" verify --print-certs "$f" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+            echo "$f -> ${CERT:0:8}"
+            if [ "${CERT:0:8}" != "9a3fe9c9" ]; then echo "::error::$f is not signed with the ULTRON key"; exit 1; fi
+          done
+
       - name: Build summary (with real signature check)
         run: |
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -92,6 +112,7 @@ jobs:
           {
             echo "## ULTRON build ${GITHUB_RUN_NUMBER} ✅"
             echo "- APK: \`ULTRON-build${GITHUB_RUN_NUMBER}.apk\` (download **ultron-apk** under Artifacts)"
+            echo "- Faster release APK (same key, also an update): \`ULTRON-build${GITHUB_RUN_NUMBER}-release.apk\` (**ultron-apk-release**)"
             echo "- Signing: ${SIGNING}"
             echo "- Certificate SHA-256 starts with: \`${CERT:0:8}\` (ULTRON key = \`9a3fe9c9\`)"
             echo "- Commit: ${GITHUB_SHA::7}"

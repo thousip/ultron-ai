@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.12.$ciRunNumber"  // 0.12 = Build-19 stabilization + the 20 features (release candidate; phone tests pending)
+        versionName = "0.13.$ciRunNumber"  // 0.13 = phone-control fix + agent layer (release candidate; phone tests pending)
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
         // Vosk ships native code; keep only 64-bit ARM (the target OPPO phone; almost all phones since 2019) to keep the APK small.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -45,6 +45,12 @@ android {
     buildTypes {
         debug {
             // Use the fixed ULTRON key when available; otherwise the temporary debug key.
+            if (keystoreFile != null) signingConfig = signingConfigs.getByName("ultron")
+        }
+        release {
+            // Same package and the SAME ULTRON key as the debug build, so it installs as an update (data kept).
+            // No code shrinking: R8 could strip classes the offline wake word (Vosk/JNA) loads by reflection.
+            isMinifyEnabled = false
             if (keystoreFile != null) signingConfig = signingConfigs.getByName("ultron")
         }
     }
