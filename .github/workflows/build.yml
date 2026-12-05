@@ -42,8 +42,10 @@ jobs:
             echo "ULTRON_KEYSTORE_FILE=$RUNNER_TEMP/ultron.keystore" >> "$GITHUB_ENV"
             echo "SIGNING=fixed ULTRON key" >> "$GITHUB_ENV"
           else
-            echo "::warning::No signing secrets set. Using a temporary key: this APK can't update an install from another build."
-            echo "SIGNING=TEMPORARY key (secrets not set)" >> "$GITHUB_ENV"
+            # Never build with a temporary key: such an APK can't update the installed ULTRON (and would need an uninstall,
+            # which deletes your data). Stop instead.
+            echo "::error::Signing secrets are missing (ULTRON_KEYSTORE_B64). Stopping: a temporary-key APK can't update your installed app."
+            exit 1
           fi
 
       - name: Build the APK

@@ -79,6 +79,9 @@ class ActionExecutor(private val ctx: Context) {
             is Command.Forget -> forget(c.about, te)
             Command.ForgetAll -> forgetAll(te)
             is Command.ReadScreen -> readScreen(c.full, te)
+            is Command.Media -> media(c.op, te)
+            is Command.Navigate -> navigate(c.destination, te)
+            is Command.Nav -> if (c.op == NavOp.HOME && (ScreenReaderService.instance == null || !com.ultron.app.core.Prefs(ctx).phoneControl)) homeIntent(te) else features.run(c, te)
             Command.ForgetScreen -> { ScreenReaderService.snapshot.value = null; ok(s(te, "Done. I forgot what I read from your screen.", "స్క్రీన్ నుండి చదివినది మర్చిపోయాను.")) }
             is Command.Blocked -> fail(blockedMessage(te))
             else -> features.run(c, te)
@@ -102,7 +105,8 @@ class ActionExecutor(private val ctx: Context) {
 
     private fun openApp(name: String, te: Boolean): ActionResult {
         val match = AppMatcher.best(name, launcherApps())
-            ?: return fail(s(te, "I couldn't find an app called \"$name\" on this phone.", "\"$name\" అనే యాప్ ఈ ఫోన్‌లో కనిపించలేదు."))
+            ?: return openByRole(name, te)
+            ?: fail(s(te, "I couldn't find an app called \"$name\" on this phone.", "\"$name\" అనే యాప్ ఈ ఫోన్‌లో కనిపించలేదు."))
         val (label, pkg) = match
         if (SafetyGate.isFinancePackage(pkg) || SafetyGate.isFinanceName(label)) return fail(blockedMessage(te))
         if (pkg == ctx.packageName) return ok(s(te, "I'm already open!", "నేను ఇప్పటికే తెరిచే ఉన్నాను!"))
@@ -110,6 +114,69 @@ class ActionExecutor(private val ctx: Context) {
             ?: return fail(s(te, "$label can't be opened directly.", "$label ని నేరుగా తెరవలేను."))
         return if (start(intent)) ok(s(te, "Opening $label.", "$label తెరుస్తున్నాను."))
         else fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు."))
+    }
+
+    /**
+     * Core apps whose name differs between phones (OPPO "Phone" vs "Dialer"…): opened by their Android role instead.
+     * Only for these exact words, so a typo never launches an unrelated app. Null = not a core-app word.
+     */
+    private fun openByRole(name: String, te: Boolean): ActionResult? {
+        val (intent, label) = when (AppMatcher.english(name).trim().lowercase()) {
+            "camera" -> Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) to "the camera"
+            "phone", "dialer", "dialler", "phone app" -> Intent(Intent.ACTION_DIAL) to "the phone app"
+            "messages", "messaging", "sms", "text messages" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING) to "messages"
+            "browser", "internet", "web browser" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) to "the browser"
+            "maps", "map", "google maps" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS) to "maps"
+            "music", "music player" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC) to "the music app"
+            "gallery", "photos" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY) to "the gallery"
+            "contacts" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS) to "contacts"
+            "settings" -> Intent(Settings.ACTION_SETTINGS) to "Settings"
+            else -> return null
+        }
+        return if (start(intent)) ok(s(te, "Opening $label.", "$label తెరుస్తున్నాను."), verified = false)
+        else fail(s(te, "I couldn't find an app for $label on this phone.", "$label కోసం యాప్ కనిపించలేదు."))
+    }
+
+    /** Home without the Accessibility service: Android's normal "go to the home screen" intent. */
+    private fun homeIntent(te: Boolean): ActionResult =
+        if (start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))) ok(s(te, "Home: done.", "హోమ్: చేశాను."), verified = false)
+        else fail(s(te, "Android didn't let me go Home.", "హోమ్‌కి వెళ్ళలేకపోయాను."))
+
+    // ---------- media ----------
+    /**
+     * Sends a standard media button (down + up) to the app that is playing, like a headset button. No permission needed.
+     * ULTRON can't check that the app reacted, so it never says "paused" as a fact unless the playing state changed.
+     */
+    private suspend fun media(op: MediaOp, te: Boolean): ActionResult {
+        val am = ctx.getSystemService(AudioManager::class.java) ?: return fail(s(te, "Audio isn't available.", "ఆడియో అందుబాటులో లేదు."))
+        val key = when (op) {
+            MediaOp.PLAY_PAUSE -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            MediaOp.PLAY -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            MediaOp.PAUSE -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            MediaOp.NEXT -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            MediaOp.PREVIOUS -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        }
+        val before = am.isMusicActive
+        if (op == MediaOp.PAUSE && !before) return ok(s(te, "Nothing is playing right now.", "ఇప్పుడు ఏదీ ప్లే అవ్వడం లేదు."))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+        delay(600)
+        val after = am.isMusicActive
+        return when (op) {
+            MediaOp.PAUSE -> if (!after) ok(s(te, "Paused.", "ఆపాను.")) else fail(s(te, "I sent Pause, but something is still playing. The app may not accept media buttons.", "Pause పంపాను, కానీ ఇంకా ప్లే అవుతోంది."))
+            MediaOp.PLAY -> if (after) ok(s(te, "Playing.", "ప్లే అవుతోంది.")) else fail(s(te, "I sent Play, but nothing started. Open your music app first, then say \"play\".", "Play పంపాను, కానీ ఏదీ మొదలవలేదు. ముందు మ్యూజిక్ యాప్ తెరువు."))
+            else -> ok(s(te, "Sent \"${op.label}\" to the app that's playing.", "\"${op.label}\" పంపాను."), verified = false)
+        }
+    }
+
+    // ---------- maps ----------
+    /** Directions to a place you named. Opens the maps app with the destination; YOU press Start. No location is read. */
+    private fun navigate(dest: String, te: Boolean): ActionResult {
+        val q = Uri.encode(dest)
+        val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q"))
+        val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q"))
+        return if (start(nav) || start(geo)) ok(s(te, "Opening directions to $dest. Check the place, then press Start.", "$dest కి దారి తెరుస్తున్నాను. చూసుకుని Start నొక్కు."), verified = false)
+        else fail(s(te, "I couldn't find a maps app to show directions.", "దారి చూపించడానికి మ్యాప్స్ యాప్ కనిపించలేదు."))
     }
 
     // ---------- torch ----------
@@ -224,6 +291,11 @@ class ActionExecutor(private val ctx: Context) {
             SettingsPage.NOTIFICATIONS -> Settings.ACTION_SETTINGS
             SettingsPage.AIRPLANE -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
             SettingsPage.MAIN -> Settings.ACTION_SETTINGS
+            SettingsPage.ULTRON -> Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+        }
+        if (p == SettingsPage.ULTRON) {
+            return if (start(Intent(action, Uri.parse("package:" + ctx.packageName)))) ok(s(te, "Opened ULTRON's app info. Permissions are under \"Permissions\".", "ULTRON యాప్ ఇన్ఫో తెరిచాను."))
+            else fail(s(te, "I couldn't open ULTRON's app info.", "ULTRON యాప్ ఇన్ఫో తెరవలేకపోయాను."))
         }
         if (!start(Intent(action)) && !start(Intent(Settings.ACTION_SETTINGS))) return fail(s(te, "I couldn't open Settings.", "సెట్టింగ్స్ తెరవలేకపోయాను."))
         val toggleNote = when (p) {

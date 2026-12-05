@@ -43,6 +43,10 @@ sealed interface Command {
     data class TypeText(val text: String) : Command
     /** "What can I do here?" — buttons on the current screen (Feature 06). */
     data object ScreenActions : Command
+    /** Media keys sent to whatever app is playing (Android's standard media buttons). */
+    data class Media(val op: MediaOp) : Command
+    /** Opens turn-by-turn directions in your maps app; YOU press Start. */
+    data class Navigate(val destination: String) : Command
     /** Several commands said together with "then". Each step is checked by the SafetyGate on its own. */
     data class Chain(val steps: List<Command>) : Command
     data class RoutineSave(val name: String, val steps: String) : Command
@@ -148,11 +152,13 @@ enum class NavOp(val label: String) {
     BACK("Back"), HOME("Home"), RECENTS("Recent apps"), NOTIFICATIONS("Notifications"), QUICK_SETTINGS("Quick settings"),
     SCROLL_DOWN("Scroll down"), SCROLL_UP("Scroll up"), LOCK("Lock screen"), SCREENSHOT("Screenshot"),
 }
+enum class MediaOp(val label: String) { PLAY_PAUSE("Play/pause"), PLAY("Play"), PAUSE("Pause"), NEXT("Next track"), PREVIOUS("Previous track") }
 enum class DevWhat(val label: String) { BUILD("latest build"), COMMIT("latest commit"), ISSUES("open issues"), PULLS("open pull requests") }
 enum class VolumeOp { UP, DOWN, MUTE, UNMUTE, MAX, SET }
 enum class SettingsPage(val label: String) {
     MAIN("Settings"), WIFI("Wi-Fi"), BLUETOOTH("Bluetooth"), DISPLAY("Display"), SOUND("Sound"), BATTERY("Battery"),
     APPS("Apps"), LOCATION("Location"), NOTIFICATIONS("Notifications"), MOBILE_DATA("Mobile data"), AIRPLANE("Airplane mode"),
+    ULTRON("ULTRON app info (permissions)"),
 }
 enum class StatusKind { ALL, STORAGE, ANDROID, BATTERY }
 

@@ -41,6 +41,7 @@ object CommandRouter {
         volume(t)?.let { return it }
         timer(t)?.let { return it }
         alarm(t)?.let { return it }
+        if (has(t, "ultron settings", "ultron app settings", "ultron permissions", "app permissions", "your permissions", "ultron app info")) return Command.OpenSettings(SettingsPage.ULTRON)
         settings(t)?.let { return it }
         status(t)?.let { return it }
         clipboard(t)?.let { return it }

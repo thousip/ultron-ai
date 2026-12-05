@@ -73,6 +73,8 @@ object Confirm {
         Command.StopAll, Command.EmergencyStop -> "Stopping…"
         is Command.HandsFree -> "Switching hands-free mode…"
         is Command.Nav -> "${c.op.label}…"
+        is Command.Media -> "${c.op.label}…"
+        is Command.Navigate -> "Opening directions to ${c.destination}…"
         is Command.Tap -> "Tapping \"${c.label}\"…"
         is Command.TypeText -> "Typing…"
         Command.ScreenActions -> "Looking at the screen…"

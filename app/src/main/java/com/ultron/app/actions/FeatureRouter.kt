@@ -12,7 +12,7 @@ object FeatureRouter {
     // ---------- voice control ----------
     private val STOP = setOf(
         "stop", "cancel", "stop it", "stop talking", "stop listening", "be quiet", "quiet", "shut up", "enough", "never mind",
-        "nevermind", "stop everything", "cancel everything", "ఆపు", "ఆపేయ్", "ఆపండి", "ఆగు", "aapu", "apu",
+        "nevermind", "stop everything", "cancel everything", "stop speaking", "stop the voice", "shut up please", "ఆపు", "ఆపేయ్", "ఆపండి", "ఆగు", "aapu", "apu",
     )
 
     fun control(t: String): Command? = when {
@@ -30,7 +30,7 @@ object FeatureRouter {
             Regex("^(?:go |press )?back$|^go back$|^press back$|^వెనక్కి(?: వెళ్ళు)?$").matches(t) -> NavOp.BACK
             Regex("^(?:go |press )?home$|^go to (?:the )?home ?screen$|^హోమ్$").matches(t) -> NavOp.HOME
             Regex("^(?:show |open )?(?:the )?recent(?:s| apps)$|^switch apps$").matches(t) -> NavOp.RECENTS
-            Regex("^(?:open |show |pull down )(?:the )?notification (?:shade|panel|bar)$|^pull down notifications$").matches(t) -> NavOp.NOTIFICATIONS
+            Regex("^(?:open |show |pull down )(?:the )?notification (?:shade|panel|bar)$|^pull down (?:the )?notifications$|^open (?:the |my )?notifications$").matches(t) -> NavOp.NOTIFICATIONS
             Regex("^(?:open |show )(?:the )?quick settings$").matches(t) -> NavOp.QUICK_SETTINGS
             Regex("^scroll(?: down)?$|^scroll down(?: a bit)?$|^page down$|^కిందకి స్క్రోల్ చేయి$").matches(t) -> NavOp.SCROLL_DOWN
             Regex("^scroll up(?: a bit)?$|^page up$|^పైకి స్క్రోల్ చేయి$").matches(t) -> NavOp.SCROLL_UP
@@ -39,11 +39,31 @@ object FeatureRouter {
             else -> null
         }
         if (op != null) return Command.Nav(op)
+        media(t)?.let { return it }
+        Regex("^(?:navigate|directions|get directions|give me directions|take me|drive|route me)(?: me)? to (.{2,80})$").find(t)?.let { return Command.Navigate(it.groupValues[1].trim()) }
+        Regex("^(.{2,80}?)\\s*(?:కి|కు) (?:దారి చూపించు|నావిగేట్ చేయి|వెళ్ళాలి)$").find(t)?.let { return Command.Navigate(it.groupValues[1].trim()) }
         if (has(t, "what can i do here", "what can i tap", "what buttons are here", "what are the options here", "ఇక్కడ ఏమి చేయొచ్చు")) return Command.ScreenActions
         Regex("^(?:tap|click|press|select|touch)(?: on)?(?: the)? (.{1,40}?)(?: button| option| tab)?$").find(t)?.let { return Command.Tap(it.groupValues[1].trim()) }
         Regex("^(.{1,40}?)\\s*(?:నొక్కు|క్లిక్ చేయి|ట్యాప్ చేయి)$").find(t)?.let { return Command.Tap(it.groupValues[1].trim()) }
         Regex("^(?:type|write|enter text|input)\\s+(.{1,300})$").find(t)?.let { return Command.TypeText(it.groupValues[1].trim()) }
         return null
+    }
+
+    /** "pause the music", "next song", "play" — only short, clear media phrases (so "play a game" isn't one). */
+    fun media(t: String): Command? {
+        val m = "(?: the)?(?: music| song| track| video| media| audio)?"
+        val op = when {
+            Regex("^(?:play|resume)$m$|^(?:resume|continue)(?: the)? (?:music|song|video|playback)$").matches(t) -> MediaOp.PLAY
+            Regex("^(?:pause|stop)(?: the)? (?:music|song|track|video|media|audio|playback)$|^pause$").matches(t) -> MediaOp.PAUSE
+            Regex("^(?:next|skip)(?: the)?(?: song| track| video)?$|^(?:play )?(?:the )?next (?:song|track|video)$|^skip (?:this )?(?:song|track)$").matches(t) -> MediaOp.NEXT
+            Regex("^(?:previous|last|go back a)(?: song| track| video)?$|^(?:play )?(?:the )?previous (?:song|track|video)$").matches(t) -> MediaOp.PREVIOUS
+            Regex("^(?:play ?/ ?pause|toggle (?:the )?(?:music|playback))$").matches(t) -> MediaOp.PLAY_PAUSE
+            t in setOf("పాట ఆపు", "మ్యూజిక్ ఆపు") -> MediaOp.PAUSE
+            t in setOf("పాట ప్లే చేయి", "మ్యూజిక్ ప్లే చేయి") -> MediaOp.PLAY
+            t in setOf("తర్వాతి పాట", "నెక్స్ట్ పాట") -> MediaOp.NEXT
+            else -> null
+        }
+        return op?.let { Command.Media(it) }
     }
 
     fun routines(t: String): Command? {
