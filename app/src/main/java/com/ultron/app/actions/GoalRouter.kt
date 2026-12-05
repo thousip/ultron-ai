@@ -45,6 +45,13 @@ object GoalRouter {
         Regex("^($SEARCH_APPS) (?:search|lo search|లో వెతుకు) (.{2,100})$").find(t)
             ?.let { return search(it.groupValues[1], it.groupValues[2]) }
 
+        // ---- search inside ANY other app (Accessibility adapter): "search shoes on Flipkart", "open Zomato and search pizza" ----
+        val anyApp = "([a-z0-9][a-z0-9 .+-]{1,25}?)"
+        Regex("^open (?:up )?$anyApp(?: app)? (?:and|then|&) (?:search|look|find)(?: for| up)? (.{2,100})$").find(t)
+            ?.let { return search(it.groupValues[1], it.groupValues[2]) }
+        Regex("^(?:search|look up|look for|find)(?: for)? (.{2,100}?) (?:on (?:the )?$anyApp(?: app)?|in (?:the )?$anyApp app)$").find(t)
+            ?.let { return search(it.groupValues[2].ifEmpty { it.groupValues[3] }, it.groupValues[1]) }
+
         // ---- play something by search ----
         Regex("^(?:open (?:up )?($MUSIC_APPS|youtube)(?: app)? (?:and|then|&) )?play (.{2,100}?)(?: (?:on|in|using) ($MUSIC_APPS|youtube))?$").find(t)?.let { m ->
             val what = m.groupValues[2].trim()

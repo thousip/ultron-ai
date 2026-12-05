@@ -889,16 +889,16 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             var done = 0
             var failure: String? = null
             for ((i, step) in chain.steps.withIndex()) {
-                _ui.update { it.copy(progress = "Step ${i + 1} of $n: ${Confirm.working(step)}") }
+                _ui.update { it.copy(progress = "Step ${i + 1} of $n: ${Confirm.working(step)}", plan = com.ultron.app.actions.PlanRules.lines(chain.steps, i)) }
                 DiagLog.add(DiagLog.Cat.SYSTEM, "Chain step ${i + 1}/$n: ${step.javaClass.simpleName}")
                 val r = actions.run(step, te, lastAnswer, null)
-                if (!r.success) { failure = r.message; break }
+                if (!r.success) { failure = r.message; _ui.update { it.copy(plan = com.ultron.app.actions.PlanRules.lines(chain.steps, i, failedAt = i)) }; break }
                 done++
                 // After opening an app, give it time to appear before the next step acts on it.
                 if (step is Command.OpenApp || step is Command.OpenSettings) waitForForegroundChange()
                 else delay(700)
             }
-            _ui.update { it.copy(chainRunning = false, progress = null) }
+            _ui.update { it.copy(chainRunning = false, progress = null, plan = if (failure == null) com.ultron.app.actions.PlanRules.lines(chain.steps, n) else it.plan) }
             DiagLog.add(DiagLog.Cat.SYSTEM, "Chain finished: $done of $n steps" + (failure?.let { " (stopped)" } ?: ""))
             if (failure == null) respond(if (te) "$n పనులూ చేశాను." else "Done: all $n steps.", te, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
             else respond(

@@ -116,7 +116,9 @@ data class UiState(
     val recentApps: List<Pair<String, String>> = emptyList(),
     val tasks: List<com.ultron.app.panels.TaskItem> = emptyList(),
     val nextAlarm: String? = null,
-    val progress: String? = null,                                  // what ULTRON is doing right now
+    val progress: String? = null,
+    /** The current multi-step plan, one line per step (PlanRules). Empty when no plan runs. */
+    val plan: List<String> = emptyList(),                                  // what ULTRON is doing right now
     val lastAction: com.ultron.app.actions.ActionResult? = null,   // honest result of the last action
     // M9 screen awareness (consent-based)
     val screenEnabled: Boolean = false,

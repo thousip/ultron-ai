@@ -11,6 +11,7 @@ object CommandRouter {
         if (t.isEmpty()) return null
         FeatureRouter.control(t)?.let { return it }
         FeatureRouter.routines(t)?.let { return it }
+        AliasRules.parse(t)?.let { return it }
         GoalRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         // "open YouTube and scroll down": two commands joined with "and", when both halves are commands.
         Regex("^(.+?) and (?:then )?(.+)$").find(t)?.takeIf { t.startsWith("open ") || t.startsWith("launch ") }?.let { m ->

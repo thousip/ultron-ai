@@ -59,7 +59,7 @@ fun panelLines(id: PanelId, ui: UiState, now: Long): List<String> {
             ui.notifs.isEmpty() -> listOf("No notifications")
             else -> listOf("${ui.notifs.size} notification${if (ui.notifs.size == 1) "" else "s"}") + ui.notifs.take(2).map { "${it.app}: ${it.title}" }
         }
-        PanelId.PROGRESS -> listOfNotNull(
+        PanelId.PROGRESS -> if (ui.chainRunning && ui.plan.isNotEmpty()) ui.plan.take(4) else listOfNotNull(
             ui.progress?.let { "⏳ $it" } ?: ui.lastAction?.let { (if (it.success) "✓ " else "✗ ") + it.message.take(40) },
             if (d.batteryPercent >= 0) "Battery ${d.batteryPercent}%${if (d.charging) " ⚡" else ""}" else "Battery: unknown",
             if (ui.wakeDownload >= 0) "Wake model ${ui.wakeDownload}%" else null,
@@ -85,6 +85,7 @@ private fun panelItems(id: PanelId, ui: UiState, now: Long): List<Pair<String, S
     PanelId.NOTIFICATIONS -> ui.notifs.take(15).map { "${it.app} · ${it.title}\n${it.text}" to (if (it.text == PanelRules.HIDDEN) null else it.pkg) }
     PanelId.PROGRESS -> panelLines(id, ui, now).map { it to null } + listOfNotNull(
         ui.lastAction?.let { (if (it.verified) "Last action (checked): " else "Last action (not checkable): ") + it.message to null },
+        ui.plan.takeIf { it.isNotEmpty() && !ui.chainRunning }?.let { ("Last plan:\n" + it.joinToString("\n")) to null },
         "Wake word: ${ui.wakeStatus}" to null,
         (if (ui.cloudAi) "Cloud AI: ON" else "Cloud AI: OFF") to null,
         "ULTRON ${BuildConfig.VERSION_NAME}" to null,

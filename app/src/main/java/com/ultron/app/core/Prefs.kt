@@ -81,6 +81,14 @@ class Prefs(context: Context) {
     var hiddenNotifApps: Set<String>
         get() = p.getStringSet("hidden_notif_apps", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("hidden_notif_apps", v.toSet()).apply()
+    /** Your preferred music app for "play …" / "resume" when you don't name one ("" = ULTRON picks). */
+    var musicApp: String
+        get() = p.getString("music_app", "") ?: ""
+        set(v) = p.edit().putString("music_app", v).apply()
+    /** Your app nicknames, "alias=app" per line (AliasRules). Max 30. */
+    var appAliases: String
+        get() = p.getString("app_aliases", "") ?: ""
+        set(v) = p.edit().putString("app_aliases", v).apply()
     /** Feature 10: the folder you picked for ULTRON's file manager (a content:// tree URI). */
     var filesFolder: String
         get() = p.getString("files_folder", "") ?: ""

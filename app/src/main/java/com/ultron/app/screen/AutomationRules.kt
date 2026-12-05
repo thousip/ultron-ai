@@ -50,6 +50,13 @@ object AutomationRules {
         return Choice.Many(best.map { it.second.label }.distinctBy { norm(it) }.take(4), best.size)
     }
 
+    /** A control that opens an app's search ("Search", "Search YouTube", id …/search_button). Never a "search history" list item. */
+    fun isSearchControl(label: String?, viewId: String?): Boolean {
+        val l = norm(label.orEmpty()); val id = viewId.orEmpty().lowercase().substringAfter(":id/")
+        if (Regex("history|recent|clear|settings").containsMatchIn(l)) return false
+        return Regex("(^| )(search|find|వెతుకు)( |$)").containsMatchIn(l) && l.length <= 40 || Regex("(^|_)search(_|$)|search_?(button|icon|bar|box|view|src|edit)").containsMatchIn(id)
+    }
+
     /** Buttons whose effect is hard to undo: ULTRON asks before tapping them. */
     private val RISKY = Regex("(?i)\\b(delete|remove|uninstall|erase|clear|reset|format|wipe|send|post|publish|submit|upload|buy|purchase|order|checkout|check out|" +
         "subscribe|unsubscribe|call|dial|sign out|log out|logout|block|report|discard|forward|reply all|install|update|accept|agree|confirm)\\b")

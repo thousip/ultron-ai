@@ -55,6 +55,11 @@ sealed interface Command {
     data class AppSearch(val app: String, val query: String) : Command
     /** Maps: "find a petrol station near me" — a map search (your maps app uses your location, ULTRON doesn't). */
     data class PlaceSearch(val query: String) : Command
+    /** Your memory for apps: preferred music app and nicknames ("when I say gram, open Instagram"). */
+    data class SetMusicApp(val app: String) : Command
+    data class SetAlias(val alias: String, val app: String) : Command
+    data class RemoveAlias(val alias: String) : Command
+    data object ListAliases : Command
     /** Opens turn-by-turn directions in your maps app; YOU press Start. */
     data class Navigate(val destination: String) : Command
     /** Several commands said together with "then". Each step is checked by the SafetyGate on its own. */

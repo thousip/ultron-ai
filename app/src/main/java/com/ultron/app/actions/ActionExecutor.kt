@@ -45,6 +45,8 @@ class ActionExecutor(private val ctx: Context) {
     val memory = MemoryStore(ctx)
     val features = com.ultron.app.features.FeatureExecutor(ctx)
     private val mediaAgent = com.ultron.app.media.MediaAgent(ctx)
+    private val prefs = com.ultron.app.core.Prefs(ctx)
+    private fun aliases() = AliasRules.decode(prefs.appAliases)
 
 
     private fun s(te: Boolean, en: String, tel: String) = if (te) tel else en
@@ -102,7 +104,7 @@ class ActionExecutor(private val ctx: Context) {
 
     suspend fun run(c: Command, te: Boolean, lastReply: String?, contact: Contact? = null): ActionResult = try {
         when (c) {
-            is Command.OpenApp -> openApp(c.name, te)
+            is Command.OpenApp -> openApp(AliasRules.resolve(c.name, aliases()), te)
             is Command.Torch -> torch(c.on, te)
             is Command.Volume -> volume(c, te)
             is Command.Alarm -> alarm(c, te)
@@ -124,10 +126,14 @@ class ActionExecutor(private val ctx: Context) {
             is Command.ReadScreen -> readScreen(c.full, te)
             is Command.Media -> mediaSession(c.op, te) ?: media(c.op, te)
             Command.MediaNowPlaying -> nowPlaying(te)
-            is Command.MediaResume -> resume(c.app, te)
-            is Command.PlaySearch -> playSearch(c.query, c.app, te)
-            is Command.AppSearch -> appSearch(c.app, c.query, te)
+            is Command.MediaResume -> resume(c.app?.let { AliasRules.resolve(it, aliases()) } ?: prefs.musicApp.ifBlank { null }, te)
+            is Command.PlaySearch -> playSearch(c.query, c.app?.let { AliasRules.resolve(it, aliases()) } ?: prefs.musicApp.ifBlank { null }, te)
+            is Command.AppSearch -> appSearch(AliasRules.resolve(c.app, aliases()), c.query, te)
             is Command.PlaceSearch -> placeSearch(c.query, te)
+            is Command.SetMusicApp -> setMusicApp(c.app, te)
+            is Command.SetAlias -> setAlias(c.alias, c.app, te)
+            is Command.RemoveAlias -> removeAlias(c.alias, te)
+            Command.ListAliases -> listAliases(te)
             is Command.Navigate -> navigate(c.destination, te)
             is Command.Nav -> if (c.op == NavOp.HOME && (ScreenReaderService.instance == null || !com.ultron.app.core.Prefs(ctx).phoneControl)) homeIntent(te) else features.run(c, te)
             Command.ForgetScreen -> { ScreenReaderService.snapshot.value = null; ok(s(te, "Done. I forgot what I read from your screen.", "స్క్రీన్ నుండి చదివినది మర్చిపోయాను.")) }
@@ -425,8 +431,7 @@ class ActionExecutor(private val ctx: Context) {
             else -> null to emptyList()
         }
         val label = app.split(" ").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
-        if (pkg == null) return fail(s(te, "I can't search inside $label. I can search YouTube, Spotify, YouTube Music, the Play Store, Maps or the web.",
-            "$label లో వెతకలేను. YouTube, Spotify, Play Store, Maps, వెబ్‌లో వెతకగలను."))
+        if (pkg == null) return searchInsideApp(app, query, te)
         if (!installed(pkg)) {
             if (app == "youtube") {   // no YouTube app: the same results in the browser
                 val v = launchChecked(Intent(Intent.ACTION_VIEW, ("https://www.youtube.com/results?search_query=$q").toUri()), null)
@@ -443,6 +448,45 @@ class ActionExecutor(private val ctx: Context) {
         return fail(s(te, "$label didn't accept a search request.", "$label సెర్చ్ అంగీకరించలేదు."))
     }
 
+    /**
+     * Universal search adapter for apps without a public search link (Flipkart, Zomato, Settings…), through the
+     * Accessibility service you enabled: open the app (checked), make sure it is really in front, tap its search
+     * control, type the query into the search field, press the keyboard's Search/Enter. Each step is checked;
+     * it stops at the first one that fails and says which. Never in banking apps or password fields.
+     */
+    private suspend fun searchInsideApp(app: String, query: String, te: Boolean): ActionResult {
+        val apps = withContext(Dispatchers.IO) { launcherApps() }
+        val found = AppMatcher.resolve(app, apps) as? AppMatcher.Resolution.Found
+            ?: return openApp(app, te)   // not installed / ambiguous: openApp gives the honest answer
+        if (SafetyGate.isFinancePackage(found.pkg) || SafetyGate.isFinanceName(found.label)) return fail(blockedMessage(te))
+        val svc = ScreenReaderService.instance
+        if (svc == null || !prefs.phoneControl) {
+            val opened = openPackage(found.label, found.pkg, te)
+            if (!opened.success) return opened
+            return ActionResult(true, opened.verified, s(te,
+                "Opened ${found.label}. To search inside it for you, I need Voice phone control and \"ULTRON screen reader\" (Settings → Phone control). For now, type \"$query\" in its search.",
+                "${found.label} తెరిచాను. లోపల వెతకడానికి Settings → Phone control ఆన్ చేయాలి."))
+        }
+        val intent = ctx.packageManager.getLaunchIntentForPackage(found.pkg) ?: launcherIntentFor(found.pkg)
+            ?: return fail(s(te, "${found.label} can't be opened directly.", "${found.label} తెరవలేను."))
+        val v = launchChecked(intent, found.pkg) ?: return fail(s(te, "Android didn't let me open ${found.label}.", "${found.label} తెరవలేకపోయాను."))
+        if (v != LaunchRules.Verdict.CONFIRMED) {
+            // Wait a little more for the app to come to the front before touching anything.
+            val inFront = (1..8).any { delay(250); frontPackage() == found.pkg }
+            if (!inFront) return LaunchRules.message(if (v == LaunchRules.Verdict.LIKELY) LaunchRules.Verdict.UNKNOWN else v, found.label, te)
+        }
+        delay(900)   // let its first screen settle
+        val step = withContext(Dispatchers.Main) { svc.searchFlow(query, found.pkg) }
+        phoneLog("in-app search ${found.pkg}: ${step.name}")
+        return when (step) {
+            ScreenReaderService.SearchStep.SUBMITTED -> ok(s(te, "Searched ${found.label} for \"$query\".", "${found.label} లో \"$query\" వెతికాను."))
+            ScreenReaderService.SearchStep.TYPED -> ok(s(te, "Typed \"$query\" into ${found.label}'s search. Press the search key on the keyboard.", "\"$query\" టైప్ చేశాను. కీబోర్డ్‌లో సెర్చ్ నొక్కు."), verified = false)
+            ScreenReaderService.SearchStep.NO_SEARCH -> fail(s(te, "I opened ${found.label}, but I couldn't find a search box on its screen. Search there yourself, or say \"what can I do here\".", "${found.label} లో సెర్చ్ బాక్స్ కనిపించలేదు."))
+            ScreenReaderService.SearchStep.WRONG_APP -> fail(s(te, "${found.label} isn't in front any more, so I stopped before typing.", "${found.label} ముందు లేదు, టైప్ చేయలేదు."))
+            ScreenReaderService.SearchStep.NOT_TYPED -> fail(s(te, "I found ${found.label}'s search, but it didn't accept the text.", "సెర్చ్ టెక్స్ట్ తీసుకోలేదు."))
+        }
+    }
+
     /** Map search ("petrol station near me"): your maps app searches around you; ULTRON never reads your location. */
     private suspend fun placeSearch(query: String, te: Boolean): ActionResult {
         val v = launchChecked(Intent(Intent.ACTION_VIEW, ("geo:0,0?q=" + Uri.encode(query)).toUri()), null)
@@ -450,6 +494,36 @@ class ActionExecutor(private val ctx: Context) {
         return checked(v, s(te, "Maps", "మ్యాప్స్"), te, s(te,
             "Showing \"$query\" on the map. Your maps app finds the nearest ones; say \"directions to …\" when you've picked one.",
             "మ్యాప్‌లో \"$query\" చూపిస్తున్నాను."))
+    }
+
+    // ---------- your app memory (nicknames, music app) ----------
+    private suspend fun setMusicApp(app: String, te: Boolean): ActionResult {
+        val pkg = musicPackage(app) ?: return fail(s(te, "$app isn't installed, so I didn't change your music app.", "$app ఈ ఫోన్‌లో లేదు."))
+        prefs.musicApp = app.lowercase()
+        phoneLog("music app set: $pkg")
+        return ok(s(te, "Okay: \"play …\" and \"resume\" will use ${app.replaceFirstChar { it.uppercase() }} when you don't name an app.", "సరే, పాటలకు $app వాడతాను."))
+    }
+
+    private fun setAlias(alias: String, app: String, te: Boolean): ActionResult {
+        val m = AliasRules.add(aliases(), alias, app) ?: return fail(blockedMessage(te))
+        prefs.appAliases = AliasRules.encode(m)
+        return if (AliasRules.decode(prefs.appAliases)[alias.lowercase()] == app.lowercase())
+            ok(s(te, "Got it: \"$alias\" means $app. Say \"remove nickname $alias\" to undo.", "సరే: \"$alias\" అంటే $app."))
+        else fail(s(te, "I couldn't save that nickname.", "సేవ్ చేయలేకపోయాను."))
+    }
+
+    private fun removeAlias(alias: String, te: Boolean): ActionResult {
+        val m = LinkedHashMap(aliases())
+        if (m.remove(alias.lowercase()) == null) return ok(s(te, "You don't have a nickname \"$alias\".", "\"$alias\" అనే పేరు లేదు."))
+        prefs.appAliases = AliasRules.encode(m)
+        return ok(s(te, "Removed the nickname \"$alias\".", "\"$alias\" తీసేశాను."))
+    }
+
+    private fun listAliases(te: Boolean): ActionResult {
+        val m = aliases()
+        val music = prefs.musicApp.ifBlank { null }?.let { s(te, " Music app: $it.", " మ్యూజిక్ యాప్: $it.") } ?: ""
+        return ok(if (m.isEmpty()) s(te, "You have no app nicknames yet. Say \"when I say gram, open Instagram\".", "ఇంకా పేర్లు లేవు.") + music
+        else s(te, "Your nicknames: ", "నీ పేర్లు: ") + m.entries.joinToString(", ") { "${it.key} → ${it.value}" } + "." + music)
     }
 
     // ---------- torch ----------

@@ -127,6 +127,51 @@ class ScreenReaderService : AccessibilityService() {
         }
     }
 
+    enum class SearchStep { SUBMITTED, TYPED, NO_SEARCH, WRONG_APP, NOT_TYPED }
+
+    private fun front(): String? = rootInActiveWindow?.packageName?.toString()
+
+    /** The app's search text field: the focused one, else one that looks like search, else the only text field. */
+    private fun searchField(): AccessibilityNodeInfo? {
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable && !it.isPassword }?.let { return it }
+        val edits = mutableListOf<AccessibilityNodeInfo>()
+        walk(rootInActiveWindow, 0) { n -> if (n.isEditable && !n.isPassword && n.isVisibleToUser) edits += n }
+        return edits.firstOrNull { AutomationRules.isSearchControl(it.hintText?.toString() ?: it.text?.toString() ?: it.contentDescription?.toString(), it.viewIdResourceName) }
+            ?: edits.singleOrNull()
+    }
+
+    private fun searchControl(): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        walk(rootInActiveWindow, 0) { n ->
+            if (best == null && n.isVisibleToUser && AutomationRules.isSearchControl(labelOf(n), n.viewIdResourceName)) best = clickableSelfOrParent(n)
+        }
+        return best
+    }
+
+    /**
+     * Universal in-app search (you asked for it by voice): only in [pkg], checked before typing; taps the search control,
+     * types [query], presses the keyboard's Enter/Search (Android 11+). Never into password fields.
+     */
+    suspend fun searchFlow(query: String, pkg: String): SearchStep {
+        if (front() != pkg) return SearchStep.WRONG_APP
+        var field = searchField()
+        if (field == null) {
+            val ctl = searchControl() ?: return SearchStep.NO_SEARCH
+            ctl.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            for (i in 0 until 10) { kotlinx.coroutines.delay(250); field = searchField(); if (field != null) break }
+        }
+        val f = field ?: return SearchStep.NO_SEARCH
+        if (front() != pkg) return SearchStep.WRONG_APP
+        if (f.isPassword) return SearchStep.NOT_TYPED
+        f.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query) }
+        if (!f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return SearchStep.NOT_TYPED
+        f.refresh()
+        if (f.text?.toString()?.contains(query, ignoreCase = true) != true) return SearchStep.NOT_TYPED
+        if (Build.VERSION.SDK_INT >= 30 && f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) return SearchStep.SUBMITTED
+        return SearchStep.TYPED
+    }
+
     /** Types into the focused field. Never into password fields. Returns true only if the field now shows the text. */
     fun type(text: String): String? {
         val f = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return "no text field is selected. Tap the field first, then ask again"
