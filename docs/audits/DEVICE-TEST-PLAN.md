@@ -85,6 +85,13 @@ Status for every row today: logic **automated** (unit tests); **emulator: none a
 | A-13 | Ask Gemini a long question, press **Stop** while it thinks | No answer is spoken afterwards | Cloud AI | | | |
 | A-14 | Turn Notification access OFF, then "resume Spotify" | Either it plays ("can't see which song") or an honest failure that names Notification access | — | | | |
 
+| A-15 | "Search shoes on Flipkart" (Phone control + screen reader ON) | Flipkart opens, search box filled with "shoes", results shown | Phone control + Accessibility | | | |
+| A-16 | Same with Phone control OFF | Flipkart opens; ULTRON says it needs Phone control to search inside | — | | | |
+| A-17 | "When I say gram, open Instagram", then "open gram" | Instagram opens | — | | | |
+| A-18 | "My music app is Spotify", then "play relaxing music" | Spotify is used | Notification access | | | |
+| A-19 | "Open YouTube then scroll down then tap <a title>": open the Status panel while it runs | Plan lines ✓ / ▶ / ✗ update | Phone control + Accessibility | | | |
+| A-20 | "Open Settings then read the screen" | ULTRON reads the Settings items aloud at the end | Phone control + Accessibility | | | |
+
 Note A-8: "open Chrome and research …" opens a web search. It does not read and summarise the pages; see
 APP-CAPABILITY-MATRIX.md.
 

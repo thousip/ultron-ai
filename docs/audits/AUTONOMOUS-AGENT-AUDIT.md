@@ -26,5 +26,11 @@
 - **Auto-choosing the "best" YouTube result**: ads come first and "best" is your call. ULTRON opens the results and taps on your word.
 - **Multi-agent rework**: the existing read-only agent scheduler (Feature 20) is unchanged. A planning/verification "agent" split adds no capability over the bounded executor above.
 
+## Added in the second pass
+- **Universal in-app search adapter** (Accessibility, step-checked): works for apps that have no public search link.
+- **Visible plan**: the Status panel shows ✓ / ▶ / ✗ per step, plus the last plan.
+- **App memory**: nicknames and preferred music app (bounded, deletable, secrets and finance apps refused).
+- **Screen read on request inside chains** (D20). Chains now speak the answer of their last answering step.
+
 ## Gaps for future work
-A task-plan card in the UI (today: a progress line "Step i of n"); learned app aliases ("my music app" = Spotify) in memory; device-tested tuning of wait times.
+Device-tested tuning of wait times; tapping by position for unlabeled icons (not done: semantic nodes only, by design); LLM-based planning (declined, D19).

@@ -119,3 +119,8 @@ update with data kept (U-1, U-2).
 ## Status
 Physical-device status for everything in this update: **pending**. See DEVICE-TEST-PLAN.md §3 and §3b.
 Blocked by external authorization: Spotify library control (Spotify developer app + login); Maps travel times (Maps API key).
+
+## Second pass (priorities 5–8), branch `feat/agent-adapters`
+- Universal in-app search adapter, app nicknames, preferred music app, visible plan, screen read in chains (D20), D19 recorded.
+- Local tests: **95, 0 failures**. CI build #41: green (unit tests, debug APK, lint).
+- Physical-device status: pending (DEVICE-TEST-PLAN A-15…A-20).

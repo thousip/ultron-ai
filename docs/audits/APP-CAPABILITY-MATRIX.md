@@ -29,4 +29,7 @@ Legend: ✅ built + unit-tested logic · 📱 waiting for the phone test · ⛔ 
 | Files | Find, read, summarise, create, rename (asks), organise (asks) | Folder you pick (SAF) | — | ✅ existing; "my Downloads" only if you choose it as ULTRON's folder |
 | Settings pages | Wi-Fi, Bluetooth, location, display, sound, battery, apps, airplane, data | Settings intents / panels | Launch check | ✅ 📱 (switches: you tap them; apps may not toggle these) |
 | System | Back, home, recents, notifications, quick settings, scroll, tap, type | Accessibility service you enable | Android accepted / tap result | ✅ 📱 |
+| **Any app with a search box** (Flipkart, Zomato, Swiggy, Settings…) | "search shoes on Flipkart", "open Zomato and search pizza" | Accessibility: open (checked) → confirm the app is in front → tap its search control → type → keyboard Enter (Android 11+) | Each step: app in front, text read back from the field | ✅ 📱 (needs Phone control + screen reader; apps with unlabeled search icons may fail with an honest message) |
+| Your app memory | Nicknames ("when I say gram, open Instagram"), preferred music app | Prefs on the phone; max 30; editable/deletable by voice | Read back after save | ✅ 📱 |
+| Screen reading in chains | "open Settings then read the screen" | Accessibility, once, on request (D20) | — | ✅ 📱 |
 | Banking / payment apps | Anything | — | — | ⛔ blocked on purpose |
