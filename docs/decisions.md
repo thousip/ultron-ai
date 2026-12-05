@@ -43,6 +43,7 @@
 | **D15** | **Files: one folder you pick.** The file manager uses Android's folder picker (no storage permission), works only inside that folder, never deletes or overwrites, and asks before moving or renaming. | Least access |
 | **D16** | **Calls and messages: notify and suggest only.** Missed calls come from the dialer's notifications (no call-log permission); reply suggestions open your app with the text — you press Send/Call. | Your configuration item 7 |
 | **D17** | **Phone control needs two switches:** ULTRON's *Phone control* switch and Android's Accessibility setting. Banking/payment apps and password fields are refused. | Maximum control Android permits, without abuse |
+| **D18** | **Gemini is the brain for chat, with short context (replaces D7 for chat).** Saving your Gemini key turns Cloud AI on. Questions and chat go to Gemini with the last ≤ 10 Cloud AI turns (≤ 6,000 characters) of the current conversation; **New chat** starts fresh. Never sent: voice, phone-command results, memory, notifications, contacts, screen, or private-looking text. Phone commands stay offline. Failures are shown with the real reason, never hidden behind a canned reply. | 2026-12-05 audit: the M2 placeholder "My smarter brain arrives later" was shown instead of AI answers; follow-up questions need context |
 
 ## Contradictions and risks found during review
 
