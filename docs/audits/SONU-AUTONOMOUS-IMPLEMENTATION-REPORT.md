@@ -83,10 +83,10 @@ Not requested: SMS send/read, call log, location, camera, storage.
 - Lint: **0 errors**, 74 warnings (new ones are `UseKtx` style hints in Prefs, consistent with that file).
 - Both APKs are signed with the ULTRON key `9a3fe9c9`, verified by the CI gate.
 - Package `com.ultron.app`. versionCode = the build number, higher than the installed 44, so it installs as an update and keeps your data.
-- Final main build: see the section 7 update below.
+- **Final main build: CI #46** (commit `652375d`, run 47552536077): green; both APKs `9a3fe9c9`; manifest shows version 0.14.46, package `com.ultron.app`, CALL_PHONE; lint 0 errors, 73 warnings.
 
 ## 7. GitHub
-Commits are on `feature/sonu-operator`, fast-forwarded to `main` after a green CI. Download: GitHub → Actions → newest green "Build APK" on `main` → Artifacts → **ultron-apk** or **ultron-apk-release**.
+Code commit + docs commit `652375d` on `main`, fast-forwarded from `feature/sonu-operator` after green CI #45. Main build: https://github.com/thousip/ultron-ai/actions/runs/47552536077 Download: GitHub → Actions → newest green "Build APK" on `main` → Artifacts → **ultron-apk** or **ultron-apk-release**.
 No GitHub Release has been published: that waits for the phone checklist.
 
 ## 8. Remaining limitations
