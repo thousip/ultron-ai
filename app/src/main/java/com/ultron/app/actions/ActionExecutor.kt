@@ -1,6 +1,7 @@
 package com.ultron.app.actions
 
 import android.Manifest
+import com.ultron.app.media.MediaRules.State as MState
 import android.app.AlarmManager
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
@@ -299,17 +300,17 @@ class ActionExecutor(private val ctx: Context) {
         val R = com.ultron.app.media.MediaRules
         return when (op) {
             MediaOp.PAUSE -> {
-                if (target.state != R.State.PLAYING && target.state != R.State.BUFFERING) return ok(s(te, "Nothing is playing right now.", "ఇప్పుడు ఏదీ ప్లే అవ్వడం లేదు."))
+                if (target.state != MState.PLAYING && target.state != MState.BUFFERING) return ok(s(te, "Nothing is playing right now.", "ఇప్పుడు ఏదీ ప్లే అవ్వడం లేదు."))
                 tc.pause()
-                if (mediaAgent.waitFor(target.pkg, 2500) { it.state == R.State.PAUSED || it.state == R.State.STOPPED } != null)
+                if (mediaAgent.waitFor(target.pkg, 2500) { it.state == MState.PAUSED || it.state == MState.STOPPED } != null)
                     ok(s(te, "Paused ${R.describe(target)}.", "${R.describe(target)} ఆపాను."))
                 else fail(s(te, "I asked ${target.app} to pause, but it's still playing.", "${target.app} ఇంకా ప్లే అవుతోంది."))
             }
             MediaOp.PLAY, MediaOp.PLAY_PAUSE -> {
-                if (op == MediaOp.PLAY_PAUSE && target.state == R.State.PLAYING) return mediaSession(MediaOp.PAUSE, te)
-                if (target.state == R.State.PLAYING) return ok(s(te, "Already playing ${R.describe(target)} in ${target.app}.", "${R.describe(target)} ఇప్పటికే ప్లే అవుతోంది."))
+                if (op == MediaOp.PLAY_PAUSE && target.state == MState.PLAYING) return mediaSession(MediaOp.PAUSE, te)
+                if (target.state == MState.PLAYING) return ok(s(te, "Already playing ${R.describe(target)} in ${target.app}.", "${R.describe(target)} ఇప్పటికే ప్లే అవుతోంది."))
                 tc.play()
-                val now = mediaAgent.waitFor(target.pkg, 3000) { it.state == R.State.PLAYING }
+                val now = mediaAgent.waitFor(target.pkg, 3000) { it.state == MState.PLAYING }
                 if (now != null) ok(s(te, "Playing ${R.describe(now)} in ${now.app}.", "${now.app} లో ${R.describe(now)} ప్లే అవుతోంది."))
                 else fail(s(te, "I asked ${target.app} to play, but it didn't start.", "${target.app} ప్లే అవ్వలేదు."))
             }
@@ -340,9 +341,9 @@ class ActionExecutor(private val ctx: Context) {
 
         // 1) An existing session.
         R.pick(ss.orEmpty(), pkg)?.let { target ->
-            if (target.state == R.State.PLAYING) return ok(s(te, "${R.describe(target)} is already playing in ${target.app}.", "${R.describe(target)} ఇప్పటికే ప్లే అవుతోంది."))
+            if (target.state == MState.PLAYING) return ok(s(te, "${R.describe(target)} is already playing in ${target.app}.", "${R.describe(target)} ఇప్పటికే ప్లే అవుతోంది."))
             mediaAgent.controllerFor(target)?.transportControls?.play()
-            mediaAgent.waitFor(target.pkg, 3500) { it.state == R.State.PLAYING }?.let {
+            mediaAgent.waitFor(target.pkg, 3500) { it.state == MState.PLAYING }?.let {
                 return ok(s(te, "Resumed ${R.describe(it)} in ${it.app}.", "${it.app} లో ${R.describe(it)} మళ్ళీ ప్లే చేశాను."))
             }
         }
@@ -351,8 +352,8 @@ class ActionExecutor(private val ctx: Context) {
             val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
             if (intent != null) launchChecked(intent, pkg)
             if (access) mediaAgent.waitFor(pkg, 5000) { true }?.let { found ->
-                if (found.state != R.State.PLAYING) mediaAgent.controllerFor(found)?.transportControls?.play()
-                mediaAgent.waitFor(pkg, 3500) { it.state == R.State.PLAYING }?.let {
+                if (found.state != MState.PLAYING) mediaAgent.controllerFor(found)?.transportControls?.play()
+                mediaAgent.waitFor(pkg, 3500) { it.state == MState.PLAYING }?.let {
                     return ok(s(te, "Opened ${it.app} and resumed ${R.describe(it)}.", "${it.app} తెరిచి ${R.describe(it)} ప్లే చేశాను."))
                 }
             }
@@ -362,7 +363,7 @@ class ActionExecutor(private val ctx: Context) {
         am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
         am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
         if (access) {
-            mediaAgent.waitFor(pkg, 3500) { it.state == R.State.PLAYING }?.let {
+            mediaAgent.waitFor(pkg, 3500) { it.state == MState.PLAYING }?.let {
                 return ok(s(te, "Resumed ${R.describe(it)} in ${it.app}.", "${it.app} లో ${R.describe(it)} ప్లే చేశాను."))
             }
         } else {
@@ -397,7 +398,7 @@ class ActionExecutor(private val ctx: Context) {
             return if (am?.isMusicActive == true) ok(s(te, "Something started playing for \"$query\", but I can't see which song.", "\"$query\" కోసం ఏదో ప్లే అవుతోంది.") + noAccessNote(te), verified = false)
             else fail(s(te, "I asked for \"$query\", but I can't confirm anything started.", "\"$query\" అడిగాను, కానీ ప్లే అయిందో చెప్పలేను.") + noAccessNote(te))
         }
-        val now = mediaAgent.waitFor(pkg, 8000) { it.state == R.State.PLAYING && (before.none { b -> b.pkg == it.pkg && b.title == it.title && b.state == R.State.PLAYING }) }
+        val now = mediaAgent.waitFor(pkg, 8000) { it.state == MState.PLAYING && (before.none { b -> b.pkg == it.pkg && b.title == it.title && b.state == MState.PLAYING }) }
         if (now != null) return ok(s(te, "Playing ${R.describe(now)} in ${now.app}.", "${now.app} లో ${R.describe(now)} ప్లే అవుతోంది."))
         // Recovery: open the app's search so you can pick.
         val key = R.KNOWN.entries.firstOrNull { it.value == pkg }?.key

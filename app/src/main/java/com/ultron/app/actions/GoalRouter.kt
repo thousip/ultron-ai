@@ -13,7 +13,11 @@ object GoalRouter {
         when (it) { "yt music" -> "youtube music"; "saavn" -> "jiosaavn"; "google play" -> "play store"; else -> it }
     }
 
-    fun parse(t: String): Command? {
+    /** "… and open the best result" → ULTRON opens the real results and lets you pick (it never guesses "best"). */
+    private val PICK_TAIL = Regex(" (?:and|then) (?:open|play|show|pick)(?: me)? (?:the |a )?(?:best|first|top|most relevant)?(?: relevant| matching)? ?(?:result|video|one|link)s?$")
+
+    fun parse(t0: String): Command? {
+        val t = t0.replace(PICK_TAIL, "")
         // ---- now playing ----
         if (Regex("^(?:what(?:'s| is)?|which) (?:song|track|music)(?: is)?(?: this| playing| playing now| on)?$|^what(?:'s| is) playing(?: now| right now)?$|^(?:who|what) (?:is )?(?:this song|singing)$|^ఏ పాట (?:ప్లే అవుతోంది|వస్తోంది)$").matches(t))
             return Command.MediaNowPlaying
