@@ -153,9 +153,11 @@ fun SettingsScreen(
         }
 
         Section("Cloud AI · optional")
-        Info("OFF by default. When ON, only questions ULTRON can't answer offline are sent to Google Gemini, as TEXT only: " +
-            "never your voice, history, memory, notifications, contacts or screen. Private-looking text (OTPs, passwords, card or " +
-            "phone numbers, emails) is never sent. Phone actions never use the cloud.")
+        Info("Gemini is ULTRON's brain for questions and chat. It is OFF until you save your free Gemini key (saving it turns " +
+            "Cloud AI on). When ON, your question is sent to Google Gemini as TEXT with the last few Cloud AI turns of this " +
+            "conversation as context (\"New chat\" starts fresh). Never sent: your voice, phone-command results, memory, " +
+            "notifications, contacts or screen, and private-looking text (OTPs, passwords, card or phone numbers, emails). " +
+            "Phone commands (time, torch, open apps…) run on the phone.")
         Item(
             when {
                 !ui.hasGeminiKey -> "Cloud AI: OFF · save a key below first"
@@ -315,7 +317,7 @@ fun SettingsScreen(
 
         Section("Privacy")
         Info(
-            if (ui.cloudAi) "Cloud AI: ON. Questions ULTRON can't answer offline are sent as text to Google Gemini (Google's terms apply). The top bar shows \"Cloud AI\"."
+            if (ui.cloudAi) "Cloud AI: ON. Questions and chat (not phone commands) are sent as text to Google Gemini, with recent AI turns as context (Google's terms apply). The top bar shows \"Cloud AI\"."
             else "Cloud AI: OFF. ULTRON's replies are made on this phone.",
         )
         Info(
@@ -381,8 +383,8 @@ fun SettingsScreen(
             title = { Text("Turn on Cloud AI?") },
             text = {
                 Text(
-                    "Questions ULTRON can't answer offline will be sent as text to Google Gemini using your key. " +
-                        "Only that one message is sent: no voice, history, memory, contacts, notifications or screen. " +
+                    "Questions and chat (not phone commands) will be sent as text to Google Gemini using your key, with the last few " +
+                        "Cloud AI turns as context. Never sent: voice, memory, contacts, notifications, screen or command results. " +
                         "Google's terms and privacy policy apply. \"Cloud AI\" shows at the top while it's on. You can turn it off anytime.",
                 )
             },

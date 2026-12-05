@@ -41,7 +41,8 @@ data class DeviceInfo(
 )
 
 enum class Role { USER, ULTRON }
-data class ChatMessage(val role: Role, val text: String, val time: Long, val telugu: Boolean)
+/** [cloud] = part of a Cloud AI exchange (the question sent, or the AI's answer). Only these are used as AI context. */
+data class ChatMessage(val role: Role, val text: String, val time: Long, val telugu: Boolean, val cloud: Boolean = false)
 
 /** Voice language for speech recognition. */
 enum class VoiceLang(val tag: String, val short: String, val label: String) {

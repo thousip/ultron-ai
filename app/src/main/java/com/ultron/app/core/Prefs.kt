@@ -69,6 +69,10 @@ class Prefs(context: Context) {
     var wakeAck: Boolean
         get() = p.getBoolean("wake_ack", true)
         set(v) = p.edit().putBoolean("wake_ack", v).apply()
+    /** When you last started a "new conversation": earlier messages are not sent to Cloud AI as context. */
+    var chatResetAt: Long
+        get() = p.getLong("chat_reset_at", 0L)
+        set(v) = p.edit().putLong("chat_reset_at", v).apply()
     /** Requirement 4: when Cloud AI is ON and online, ask it first for conversation; offline brain otherwise. */
     var onlineFirst: Boolean
         get() = p.getBoolean("online_first", true)

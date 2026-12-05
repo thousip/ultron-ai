@@ -16,7 +16,7 @@ class ConversationStore(context: Context) {
             val arr = JSONArray(file.readText())
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
-                ChatMessage(Role.valueOf(o.getString("r")), o.getString("t"), o.getLong("at"), o.optBoolean("te"))
+                ChatMessage(Role.valueOf(o.getString("r")), o.getString("t"), o.getLong("at"), o.optBoolean("te"), o.optBoolean("c"))
             }
         }
     } catch (e: Exception) {
@@ -26,7 +26,7 @@ class ConversationStore(context: Context) {
     fun save(messages: List<ChatMessage>) {
         val arr = JSONArray()
         messages.takeLast(MAX).forEach {
-            arr.put(JSONObject().put("r", it.role.name).put("t", it.text).put("at", it.time).put("te", it.telugu))
+            arr.put(JSONObject().put("r", it.role.name).put("t", it.text).put("at", it.time).put("te", it.telugu).put("c", it.cloud))
         }
         val tmp = File(file.path + ".tmp")
         tmp.writeText(arr.toString())

@@ -46,26 +46,32 @@ import java.util.Date
 fun ConversationScreen(
     messages: List<ChatMessage>,
     speaking: Boolean,
+    /** Waiting for Gemini: shows "thinking…" (Send stays usable; a newer message replaces the wait). */
+    thinking: Boolean,
+    cloudAi: Boolean,
     onSend: (String) -> Unit,
     onReplay: () -> Unit,
     onStop: () -> Unit,
     onClear: () -> Unit,
+    onNewChat: () -> Unit,
     onClose: () -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
     var askClear by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
+    LaunchedEffect(messages.size, thinking) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - (if (thinking) 0 else 1)) }
 
     Column(Modifier.fillMaxSize().background(Color(0xF20E0606)).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Conversation", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
+            if (messages.isNotEmpty() && cloudAi) TextButton(onClick = onNewChat) { Text("New chat", color = UltronColors.TextDim) }
             if (messages.isNotEmpty()) TextButton(onClick = { askClear = true }) { Text("Clear", color = UltronColors.TextDim) }
             TextButton(onClick = onClose) { Text("Done", color = UltronColors.Red) }
         }
         Text(
-            "Saved only on this phone. Nothing is uploaded.",
+            if (cloudAi) "Saved only on this phone. Questions (not phone commands) are sent to Gemini with recent AI turns as context."
+            else "Saved only on this phone. Cloud AI is off: nothing is uploaded.",
             color = UltronColors.TextDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp),
         )
         LazyColumn(
@@ -77,6 +83,7 @@ fun ConversationScreen(
                 Text("No messages yet. Tap 🎙 or type below.", color = UltronColors.TextDim, modifier = Modifier.padding(16.dp))
             }
             items(messages) { Bubble(it) }
+            if (thinking) item { Text("ULTRON is asking Gemini…", color = UltronColors.TextDim, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
         }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onReplay) { Text("↻ Replay", color = UltronColors.Red) }
@@ -117,7 +124,7 @@ private fun Bubble(m: ChatMessage) {
             Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
                 .background(if (mine) Color(0xFF3A0E0E) else Color(0xFF1A0B0B)).padding(12.dp),
         ) {
-            Text(if (mine) "You" else "ULTRON", color = if (mine) UltronColors.TextDim else UltronColors.Red, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(if (mine) "You" else if (m.cloud) "ULTRON · Gemini" else "ULTRON", color = if (mine) UltronColors.TextDim else UltronColors.Red, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(m.text, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp)
             Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.time)), color = UltronColors.TextDim, fontSize = 10.sp)
         }

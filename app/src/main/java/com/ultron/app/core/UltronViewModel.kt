@@ -15,6 +15,7 @@ import com.ultron.app.actions.Confirm
 import com.ultron.app.actions.Contact
 import com.ultron.app.actions.SafetyGate
 import com.ultron.app.anim.ReplyCategory
+import com.ultron.app.brain.BrainRouter
 import com.ultron.app.brain.CompanionBrain
 import com.ultron.app.cloud.CloudClient
 import com.ultron.app.cloud.CloudTarget
@@ -86,6 +87,11 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var moodJob: Job? = null
+    /** Increases with every message you send, "new conversation" and "clear": a slower, older answer is then dropped. */
+    @Volatile private var turnSeq = 0L
+    @Volatile private var busyTurn = -1L
+    private var lastInput = ""
+    private var lastInputAt = 0L
     private var screenForgetJob: Job? = null
     private var toonResult: android.graphics.Bitmap? = null
 
@@ -284,14 +290,29 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     fun downloadSpeechModel() = showMessage(speechIn.downloadOnDeviceModel(_ui.value.lang.tag))
 
     // ---------- conversation ----------
-    /** Text from the mic or typed in the chat. Replies come from the OFFLINE brain only. */
+    /**
+     * The ONE entry point for everything you say or type: chat box, mic button, "Sonu" wake word, hands-free.
+     * Phone commands run locally (CommandRouter → SafetyGate → ActionExecutor). Everything else goes through
+     * BrainRouter: a real offline answer, Gemini (with this conversation's context), or an honest explanation.
+     */
     fun handleUserText(raw: String) {
-        val text = raw.trim()
-        if (text.isEmpty()) return
+        // "Sonu, explain …" typed or heard: the wake word is not part of the question.
+        if (raw.isBlank()) return
+        val text = BrainRouter.stripWake(raw)
+        if (text.isEmpty()) {   // only "Sonu": answer instead of asking anyone
+            val te = _ui.value.lang == VoiceLang.TELUGU
+            addMessage(ChatMessage(Role.USER, raw.trim(), System.currentTimeMillis(), te))
+            return respond(if (te) "చెప్పు, వింటున్నాను." else "Yes? I'm here.", te, CharacterState.GREETING, ReplyCategory.GREETING)
+        }
+        val now = System.currentTimeMillis()
+        // A double tap on Send (or the same words recognised twice) is ignored instead of asked twice.
+        if (text == lastInput && now - lastInputAt < 2000) return
+        lastInput = text; lastInputAt = now
+        val turn = ++turnSeq
         val userTe = CompanionBrain.isTelugu(text)
         val question = CompanionBrain.isQuestion(text)
         val lastAnswer = _ui.value.lastReply?.text
-        addMessage(ChatMessage(Role.USER, text, System.currentTimeMillis(), userTe))
+        addMessage(ChatMessage(Role.USER, text, now, userTe))
         // A yes/no answer to a waiting confirmation.
         if (_ui.value.pendingAction != null) {
             when {
@@ -348,26 +369,80 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                     else -> runCommand(cmd, userTe, question, lastAnswer)
                 }
             } else {
-                delay(450)
-                val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
-                // Offline first. Cloud AI (if you switched it on) is asked only when the offline brain has no real answer.
-                // Then local memory ("where did I park?" → what you asked me to remember). Memory never goes to the cloud.
-                if (reply.category == ReplyCategory.UNKNOWN) {
-                    MemoryRules.answer(text, actions.memory.all(), userTe)?.let {
-                        return@launch respond(it, userTe, CharacterState.HAPPY, ReplyCategory.INFO, question)
-                    }
-                }
-                if (com.ultron.app.brain.ConversationPolicy.askCloud(_ui.value.cloudAi, _ui.value.onlineFirst, reply.category)) {
-                    askCloud(text, question)?.let { return@launch respond(it, CompanionBrain.isTelugu(it), CharacterState.EXPLAINING, ReplyCategory.INFO, question) }
-                }
-                respond(reply.text, reply.telugu, reply.mood, reply.category, question)
+                converse(text, userTe, question, turn)
             }
         }
     }
 
+    /** A message that is not a phone command. See BrainRouter for who answers and why. */
+    private suspend fun converse(text: String, userTe: Boolean, question: Boolean, turn: Long) {
+        val te = userTe
+        val reply = CompanionBrain.reply(text, _ui.value.device, preferTelugu = _ui.value.lang == VoiceLang.TELUGU && userTe)
+        // Local memory first ("where did I park?" → what you asked me to remember). Memory never goes to the cloud.
+        if (reply.category == ReplyCategory.UNKNOWN) {
+            MemoryRules.answer(text, actions.memory.all(), userTe)?.let { return respond(it, userTe, CharacterState.HAPPY, ReplyCategory.INFO, question) }
+        }
+        val online = isOnline()
+        val route = BrainRouter.route(reply.category, _ui.value.cloudAi, _ui.value.onlineFirst, online)
+        DiagLog.add(DiagLog.Cat.CLOUD, "Brain: ${reply.category} → $route (cloud ${if (_ui.value.cloudAi) "on" else "off"}, ${if (online) "online" else "offline"})")
+        when (route) {
+            BrainRouter.Route.LOCAL -> {
+                if (_ui.value.cloudAi && !online && reply.category != ReplyCategory.INFO) showMessage("No internet: answered offline.")
+                respond(reply.text, reply.telugu, reply.mood, reply.category, question)
+            }
+            BrainRouter.Route.NEEDS_CLOUD -> respond(BrainRouter.needsCloudText(te, _ui.value.hasGeminiKey), te, CharacterState.EXPLAINING, ReplyCategory.ABILITIES, question)
+            BrainRouter.Route.OFFLINE -> respond(BrainRouter.offlineText(te), te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED, question)
+            BrainRouter.Route.CLOUD -> {
+                GeminiRequest.refuseReason(text)?.let {
+                    return respond(BrainRouter.notSentText(it, te), te, CharacterState.EXPLAINING, ReplyCategory.BLOCKED, question)
+                }
+                val r = route()
+                if (r.isEmpty()) return respond(BrainRouter.needsCloudText(te, false), te, CharacterState.EXPLAINING, ReplyCategory.ABILITIES, question)
+                // Context: earlier Cloud AI turns of this conversation (never command results, memory or notifications).
+                val past = BrainRouter.history(_ui.value.messages, prefs.chatResetAt)
+                markLastUserCloud()
+                busyTurn = turn
+                _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
+                val res = try {
+                    withContext(Dispatchers.IO) { cloud.ask(text, r, history = past) }
+                } finally {
+                    if (busyTurn == turn) _ui.update { it.copy(cloudBusy = false) }
+                }
+                // You asked something newer (or cleared the chat) while waiting: this answer is out of date.
+                if (turn != turnSeq) return DiagLog.add(DiagLog.Cat.CLOUD, "Dropped an answer to an older message")
+                when (res) {
+                    is CloudClient.Result.Ok -> respond(res.text, CompanionBrain.isTelugu(res.text), CharacterState.EXPLAINING, ReplyCategory.INFO, question, cloud = true)
+                    is CloudClient.Result.Err -> respond(
+                        BrainRouter.cloudFailedText(res.message, reply.text.takeIf { reply.category != ReplyCategory.UNKNOWN }, te),
+                        te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED, question,
+                    )
+                }
+            }
+        }
+    }
+
+    /** The question just added is part of a Cloud AI exchange, so it may be used as context for follow-ups. */
+    private fun markLastUserCloud() {
+        _ui.update { s ->
+            val i = s.messages.indexOfLast { it.role == Role.USER }
+            if (i < 0) s else s.copy(messages = s.messages.toMutableList().also { it[i] = it[i].copy(cloud = true) })
+        }
+        val snapshot = _ui.value.messages
+        viewModelScope.launch(Dispatchers.IO) { history.save(snapshot) }
+    }
+
+    /** True if Android reports a working internet connection (needs only ACCESS_NETWORK_STATE, no prompt). */
+    private fun isOnline(): Boolean = try {
+        val cm = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (e: Exception) {
+        true   // can't tell: let the request itself report "no internet" if so
+    }
+
     /** ULTRON says something: added to history, shown with a fitting animation, and spoken unless muted. */
-    private fun respond(text: String, te: Boolean, mood: CharacterState, category: ReplyCategory, question: Boolean = false) {
-        addMessage(ChatMessage(Role.ULTRON, text, System.currentTimeMillis(), te))
+    private fun respond(text: String, te: Boolean, mood: CharacterState, category: ReplyCategory, question: Boolean = false, cloud: Boolean = false) {
+        addMessage(ChatMessage(Role.ULTRON, text, System.currentTimeMillis(), te, cloud))
         _ui.update { it.copy(state = mood, cue = AnimCue(it.cue.seq + 1, category, question)) }
         val again = _ui.value.handsFree && WakeBus.appVisible && hasMic()
         if (_ui.value.muted) {
@@ -390,25 +465,11 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun route(): List<CloudTarget> = Providers.route(mainTarget(), _ui.value.geminiFallback, backupTarget())
 
-    /** Sends ONLY this text (D7). Returns the answer, or null (with an honest note) to fall back to the offline brain. */
-    private suspend fun askCloud(text: String, question: Boolean): String? {
-        GeminiRequest.refuseReason(text)?.let { showMessage("Not sent to Cloud AI: $it. Answered offline."); return null }
-        val r = route()
-        if (r.isEmpty()) { showMessage("Cloud AI has no usable key/model. Answered offline."); return null }
-        _ui.update { it.copy(cloudBusy = true, state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
-        val res = withContext(Dispatchers.IO) { cloud.ask(text, r) }
-        _ui.update { it.copy(cloudBusy = false) }
-        return when (res) {
-            is CloudClient.Result.Ok -> res.text
-            is CloudClient.Result.Err -> { showMessage("Cloud AI failed: ${res.message}. Answered offline."); null }
-        }
-    }
-
     fun setCloudAi(on: Boolean) {
         if (on && route().isEmpty()) return showMessage("Save an API key first.")
         prefs.cloudAi = on
         _ui.update { it.copy(cloudAi = on) }
-        showMessage(if (on) "Cloud AI ON: only questions ULTRON can't answer offline are sent (text only)." else "Cloud AI OFF: everything stays on this phone.")
+        showMessage(if (on) "Cloud AI ON: questions and chat go to Gemini (text only, with recent AI turns as context). Phone commands stay on the phone." else "Cloud AI OFF: everything stays on this phone.")
     }
 
     fun saveGeminiKey(key: String) = saveKey(ProviderKind.GEMINI, key)
@@ -420,7 +481,11 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(hasGeminiKey = secrets.hasKey(ProviderKind.GEMINI.secretName), backupHasKey = it.backupKind?.let { b -> secrets.hasKey(b.secretName) } ?: false)
         }
-        showMessage(if (ok) "${kind.label} key saved, encrypted on this phone." else "Couldn't save the key securely on this phone.")
+        // Saving your main (Gemini) key is the choice to use Cloud AI, so it switches on (you can turn it off again).
+        if (ok && kind == ProviderKind.GEMINI && !prefs.cloudAi) { prefs.cloudAi = true; _ui.update { it.copy(cloudAi = true) } }
+        showMessage(if (!ok) "Couldn't save the key securely on this phone."
+            else if (kind == ProviderKind.GEMINI) "${kind.label} key saved, encrypted on this phone. Cloud AI is ON — tap \"Test key\" to check it."
+            else "${kind.label} key saved, encrypted on this phone.")
     }
 
     fun deleteGeminiKey() {
@@ -1162,11 +1227,23 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearConversation() {
         speechOut.stop()
+        turnSeq++   // an answer still on its way belongs to the deleted chat
+        _ui.update { it.copy(cloudBusy = false) }
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { history.clear() }
             if (ok) _ui.update { it.copy(messages = emptyList()) }
             showMessage(if (ok) "Conversation history deleted from this phone." else "Couldn't delete the history.")
         }
+    }
+
+    /** Start a fresh Cloud AI conversation: older messages stay on screen but are no longer sent as context. */
+    fun newConversation() {
+        turnSeq++
+        prefs.chatResetAt = System.currentTimeMillis()
+        _ui.update { it.copy(cloudBusy = false) }
+        val te = _ui.value.lang == VoiceLang.TELUGU
+        addMessage(ChatMessage(Role.ULTRON, if (te) "కొత్త సంభాషణ. ముందటి మాటలు గుర్తు పెట్టుకోను." else "New conversation. I won't use the earlier messages as context.",
+            System.currentTimeMillis(), te))
     }
 
     private fun addMessage(m: ChatMessage) {

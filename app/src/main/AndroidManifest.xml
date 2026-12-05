@@ -2,7 +2,8 @@
 <!-- Permissions:
      RECORD_AUDIO  - asked the first time you tap the mic button.
      SET_ALARM     - lets ULTRON ask the Clock app to set alarms/timers (no prompt; you confirm alarms in ULTRON).
-     INTERNET      - only for optional Cloud AI (Gemini, OFF by default, M4). Nothing else goes online.
+     INTERNET      - only for optional Cloud AI (Gemini; ON once you save your key) and features you switch on.
+     ACCESS_NETWORK_STATE - checks "is there internet?" so ULTRON can say "offline" honestly (no prompt, reads no data).
      FOREGROUND_SERVICE(_MICROPHONE), POST_NOTIFICATIONS - only for the optional "Sonu" wake word (M5, OFF by default).
      PACKAGE_USAGE_STATS - Recent apps panel (M7); YOU allow "Usage access" in Android settings.
      (M9 screen awareness uses an Accessibility service YOU enable in Android settings; no extra permission.)
@@ -16,6 +17,7 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

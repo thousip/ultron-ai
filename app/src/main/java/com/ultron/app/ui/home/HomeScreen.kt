@@ -182,9 +182,9 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
 
         if (ui.chatOpen) {
             ConversationScreen(
-                messages = ui.messages, speaking = ui.speaking,
+                messages = ui.messages, speaking = ui.speaking, thinking = ui.cloudBusy, cloudAi = ui.cloudAi,
                 onSend = { vm.handleUserText(it) }, onReplay = { vm.replay() }, onStop = { vm.stopSpeech() },
-                onClear = { vm.clearConversation() }, onClose = { vm.openChat(false) },
+                onClear = { vm.clearConversation() }, onNewChat = { vm.newConversation() }, onClose = { vm.openChat(false) },
             )
         }
         if (ui.settingsOpen) {

@@ -4,7 +4,8 @@ import com.ultron.app.actions.SafetyGate
 
 /**
  * Pure helpers for the optional Gemini cloud AI (M4). Unit-tested.
- * Decision D7: only the CURRENT request text is sent — never audio, history, memory, notifications, contacts or screen.
+ * Decision D18 (replaces D7): the current text plus the last few Cloud AI turns of THIS conversation (BrainRouter.history)
+ * are sent — never audio, phone-command results, memory, notifications, contacts or screen.
  */
 object GeminiRequest {
     const val DEFAULT_MODEL = "gemini-flash-latest"
@@ -25,8 +26,8 @@ object GeminiRequest {
 
     /** Why a text must NOT be sent to the cloud, or null if it may be sent. */
     fun refuseReason(text: String): String? = when {
-        text.isBlank() -> "empty"
-        text.length > MAX_CHARS -> "too long"
+        text.isBlank() -> "is empty"
+        text.length > MAX_CHARS -> "is too long (over $MAX_CHARS characters)"
         SafetyGate.isBlockedRequest(text) || SafetyGate.isSensitiveText(text) -> "looks private (payments, OTP, password or card)"
         Regex("(?<!\\d)(?:\\+?91[ -]?)?[6-9]\\d{9}(?!\\d)").containsMatchIn(text) -> "contains a phone number"
         Regex("[\\w.+-]+@[\\w-]+\\.[\\w.]+").containsMatchIn(text) -> "contains an email address"
@@ -45,11 +46,14 @@ object GeminiRequest {
         }
     }
 
-    /** The JSON body: persona + only this one message. */
-    /** [imageJpegB64]: one photo YOU took and approved (Feature 11), sent inline; otherwise text only. */
-    fun body(text: String, model: String = DEFAULT_MODEL, system: String = PERSONA, imageJpegB64: String? = null): String =
+    /**
+     * [history]: earlier turns of THIS conversation (user / model), oldest first — see BrainRouter.history.
+     * [imageJpegB64]: one photo YOU took and approved (Feature 11), sent inline; otherwise text only.
+     */
+    fun body(text: String, model: String = DEFAULT_MODEL, system: String = PERSONA, imageJpegB64: String? = null, history: List<ChatTurn> = emptyList()): String =
         """{"systemInstruction":{"parts":[{"text":"${escape(system)}"}]},""" +
-            """"contents":[{"role":"user","parts":[{"text":"${escape(text.trim())}"}""" +
+            """"contents":[""" + history.joinToString("") { """{"role":"${if (it.user) "user" else "model"}","parts":[{"text":"${escape(it.text)}"}]},""" } +
+            """{"role":"user","parts":[{"text":"${escape(text.trim())}"}""" +
             (imageJpegB64?.let { """,{"inline_data":{"mime_type":"image/jpeg","data":"$it"}}""" } ?: "") + """]}],""" +
             """"generationConfig":{"maxOutputTokens":$MAX_OUTPUT_TOKENS,"temperature":0.7${thinking(model)}}}"""
 
@@ -122,3 +126,6 @@ object GeminiRequest {
     /** Make the reply safe to show/speak: trimmed, no markdown stars/hashes, limited length. */
     fun clean(reply: String): String = reply.replace(Regex("[*#`_]{1,3}"), "").replace(Regex("\n{3,}"), "\n\n").trim().take(1200)
 }
+
+/** One earlier message in a Cloud AI conversation. */
+data class ChatTurn(val user: Boolean, val text: String)

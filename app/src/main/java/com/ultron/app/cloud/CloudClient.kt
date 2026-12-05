@@ -5,7 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Sends ONE question (only the current text, D7) along a route of providers/models with bounded retries.
+ * Sends ONE question (plus bounded conversation context, D18) along a route of providers/models with bounded retries.
  * Plain JVM code (blocking): call it from a background thread. The HTTP layer is swappable so the retry and
  * fallback behaviour is unit-tested with a fake server. Keys go only in request headers; never logged.
  */
@@ -33,7 +33,7 @@ class CloudClient(
     private fun label(t: CloudTarget) = "${t.kind.label} · ${t.model}"
 
     /** Tries each target in order. Returns the first answer, or the most useful error. */
-    fun ask(text: String, route: List<CloudTarget>, deadlineMs: Long = CloudPolicy.DEADLINE_MS, system: String = GeminiRequest.PERSONA, imageJpegB64: String? = null): Result {
+    fun ask(text: String, route: List<CloudTarget>, deadlineMs: Long = CloudPolicy.DEADLINE_MS, system: String = GeminiRequest.PERSONA, imageJpegB64: String? = null, history: List<ChatTurn> = emptyList()): Result {
         // Photos go only to Gemini (the backup providers' free models are text-only).
         val route = if (imageJpegB64 != null) route.filter { !it.kind.openAi } else route
         if (route.isEmpty()) return Result.Err(if (imageJpegB64 != null) "photos need a Gemini key" else "no cloud provider is set up", 0)
@@ -54,7 +54,7 @@ class CloudClient(
             while (true) {
                 val left = deadlineMs - (now() - start)
                 if (left < 1500) return last ?: Result.Err(CloudPolicy.describe(CloudPolicy.TIMEOUT, null, t.kind.label, t.model), CloudPolicy.TIMEOUT)
-                val r = once(text, t, minOf(CloudPolicy.CONNECT_MS.toLong(), left).toInt(), minOf(CloudPolicy.READ_MS.toLong(), left).toInt(), system, imageJpegB64)
+                val r = once(text, t, minOf(CloudPolicy.CONNECT_MS.toLong(), left).toInt(), minOf(CloudPolicy.READ_MS.toLong(), left).toInt(), system, imageJpegB64, history)
                 if (r is Result.Ok) return r
                 last = r as Result.Err
                 if (!CloudPolicy.retryable(r.code) || attempt >= CloudPolicy.MAX_RETRIES) break
@@ -68,10 +68,10 @@ class CloudClient(
         return last ?: Result.Err("no answer", 0)
     }
 
-    private fun once(text: String, t: CloudTarget, connectMs: Int, readMs: Int, system: String, image: String? = null): Result {
+    private fun once(text: String, t: CloudTarget, connectMs: Int, readMs: Int, system: String, image: String? = null, history: List<ChatTurn> = emptyList()): Result {
         val t0 = now()
         val url = if (t.kind.openAi) OpenAiRequest.endpoint(t.kind) else GeminiRequest.endpoint(t.model)
-        val body = if (t.kind.openAi) OpenAiRequest.body(text, t.model, system) else GeminiRequest.body(text, t.model, system, image)
+        val body = if (t.kind.openAi) OpenAiRequest.body(text, t.model, system, history) else GeminiRequest.body(text, t.model, system, image, history)
         val resp = http.request("POST", url, headers(t), body, connectMs, readMs)
         val ms = now() - t0
         if (resp.code !in 200..299) {
