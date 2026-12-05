@@ -64,6 +64,30 @@ removed). A screenshot of it helps.
 | P-13 | "Open app permissions" | ULTRON's App info page | — | | | |
 | P-14 | "Open PhonePe" | Refused (banking/payment apps are blocked) | — | | | |
 
+## 3b. Agent and media tests (added with the agent layer; needs **Notification access** for song checks)
+
+Status for every row today: logic **automated** (unit tests); **emulator: none available**; **physical: pending**.
+
+| # | Say | Expected | Needs | Actual | Pass? | How |
+|---|---|---|---|---|---|---|
+| A-1 | Play a song in Spotify, pause it, go to ULTRON: "open Spotify and play my last paused song" | The same song resumes; ULTRON names it ("Resumed "…" by …") | Notification access | | | |
+| A-2 | "What song is playing?" | Real title and artist, or "Nothing is playing" | Notification access | | | |
+| A-3 | "Skip this song" / "previous track" | Song changes; ULTRON names the new one | Notification access | | | |
+| A-4 | "Play Arijit Singh on Spotify" | Spotify plays an Arijit Singh song and ULTRON names it, or opens Spotify search and says it didn't auto-play | Notification access | | | |
+| A-5 | "Play relaxing music" | Your music app plays something, or an honest message | Notification access | | | |
+| A-6 | "Search YouTube for Kotlin tutorials" | YouTube results for "Kotlin tutorials" | — | | | |
+| A-7 | "Open YouTube and search for Telugu lo-fi songs" | YouTube results | — | | | |
+| A-8 | "Open Chrome and research free Android development tools" → see note | Web search results open | — | | | |
+| A-9 | "Find a nearby petrol station and open directions" | Maps directions to the nearest petrol station; you press Start | — | | | |
+| A-10 | "Find petrol stations near me" | Maps shows nearby results | — | | | |
+| A-11 | "Prepare a WhatsApp message to Ravi saying hi" | Confirm card → WhatsApp opens with "hi"; **you** press Send | Contacts | | | |
+| A-12 | "Read my latest notification" | Reads notifications (OTP/banking hidden) | Notification access | | | |
+| A-13 | Ask Gemini a long question, press **Stop** while it thinks | No answer is spoken afterwards | Cloud AI | | | |
+| A-14 | Turn Notification access OFF, then "resume Spotify" | Either it plays ("can't see which song") or an honest failure that names Notification access | — | | | |
+
+Note A-8: "open Chrome and research …" opens a web search. It does not read and summarise the pages; see
+APP-CAPABILITY-MATRIX.md.
+
 ## 4. Update safety
 
 | # | Check | Expected | Actual | Pass? |

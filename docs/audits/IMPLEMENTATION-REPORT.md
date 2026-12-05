@@ -97,3 +97,25 @@ update with data kept (U-1, U-2).
 - No current-location feature (would need the location permission).
 - While ULTRON speaks, "Sonu" is paused; interrupt with the 🎙 or ■ Stop button.
 - Telugu speech recognition/voice availability on ColorOS is still unconfirmed (earlier open item).
+
+
+---
+
+# Update 2026-12-05 (later): phone control + agent layer
+
+## Commits
+| Commit | What |
+|---|---|
+| `cb0f848` | Phone control: launches only reported with evidence, ambiguity prompts, broader open-app parsing, setup checklist, Diagnostics → Phone control |
+| `6a92fb5` | PHONE-CONTROL-BUG-REPORT.md |
+| (feat/agent-media) | GoalRouter, MediaAgent, play-from-search, in-app search, place search, Stop cancels the pending AI answer, `toUri` cleanup, docs |
+
+## Tests and builds actually run
+- Local (this phone, standalone Kotlin compiler + JUnit, pure-Kotlin routers and rules): **89 tests, 0 failures**.
+- GitHub CI build #34 (phone control): unit tests + debug APK + lint: green, 0 lint errors, signed with the ULTRON key.
+- GitHub CI build #37 (agent layer): green, 0 lint errors. The final build after the `toUri` cleanup is listed in the final summary.
+- **Not run:** emulator (none available), physical phone (waiting for you), release-variant APK (the workflow builds the signed debug APK, which is what you install).
+
+## Status
+Physical-device status for everything in this update: **pending**. See DEVICE-TEST-PLAN.md §3 and §3b.
+Blocked by external authorization: Spotify library control (Spotify developer app + login); Maps travel times (Maps API key).

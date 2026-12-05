@@ -14,6 +14,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import androidx.core.net.toUri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -254,8 +255,8 @@ class ActionExecutor(private val ctx: Context) {
         val asApp = AppMatcher.resolve(dest, withContext(Dispatchers.IO) { launcherApps() })
         if (asApp is AppMatcher.Resolution.Found && asApp.exact) return openPackage(asApp.label, asApp.pkg, te)
         val q = Uri.encode(dest)
-        val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q"))
-        val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q"))
+        val nav = Intent(Intent.ACTION_VIEW, ("google.navigation:q=$q").toUri())
+        val geo = Intent(Intent.ACTION_VIEW, ("geo:0,0?q=$q").toUri())
         val v = launchChecked(nav, null) ?: launchChecked(geo, null)
             ?: return fail(s(te, "I couldn't find a maps app to show directions.", "దారి చూపించడానికి మ్యాప్స్ యాప్ కనిపించలేదు."))
         return checked(v, s(te, "Directions", "దారి"), te,
@@ -416,11 +417,11 @@ class ActionExecutor(private val ctx: Context) {
         val (pkg, intents) = when (app.lowercase()) {
             "youtube" -> "com.google.android.youtube" to listOf(
                 Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra(SearchManager.QUERY, query),
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")).setPackage("com.google.android.youtube"))
-            "spotify" -> "com.spotify.music" to listOf(Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:$q")).setPackage("com.spotify.music"))
+                Intent(Intent.ACTION_VIEW, ("https://www.youtube.com/results?search_query=$q").toUri()).setPackage("com.google.android.youtube"))
+            "spotify" -> "com.spotify.music" to listOf(Intent(Intent.ACTION_VIEW, ("spotify:search:$q").toUri()).setPackage("com.spotify.music"))
             "youtube music" -> "com.google.android.apps.youtube.music" to listOf(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=$q")).setPackage("com.google.android.apps.youtube.music"))
-            "play store" -> "com.android.vending" to listOf(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$q")).setPackage("com.android.vending"))
+                Intent(Intent.ACTION_VIEW, ("https://music.youtube.com/search?q=$q").toUri()).setPackage("com.google.android.apps.youtube.music"))
+            "play store" -> "com.android.vending" to listOf(Intent(Intent.ACTION_VIEW, ("market://search?q=$q").toUri()).setPackage("com.android.vending"))
             else -> null to emptyList()
         }
         val label = app.split(" ").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
@@ -428,7 +429,7 @@ class ActionExecutor(private val ctx: Context) {
             "$label లో వెతకలేను. YouTube, Spotify, Play Store, Maps, వెబ్‌లో వెతకగలను."))
         if (!installed(pkg)) {
             if (app == "youtube") {   // no YouTube app: the same results in the browser
-                val v = launchChecked(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")), null)
+                val v = launchChecked(Intent(Intent.ACTION_VIEW, ("https://www.youtube.com/results?search_query=$q").toUri()), null)
                     ?: return fail(s(te, "YouTube isn't installed and no browser opened.", "YouTube లేదు."))
                 return checked(v, "YouTube", te, s(te, "YouTube isn't installed, so I opened YouTube search for \"$query\" in your browser.", "బ్రౌజర్‌లో YouTube సెర్చ్ తెరిచాను."))
             }
@@ -444,7 +445,7 @@ class ActionExecutor(private val ctx: Context) {
 
     /** Map search ("petrol station near me"): your maps app searches around you; ULTRON never reads your location. */
     private suspend fun placeSearch(query: String, te: Boolean): ActionResult {
-        val v = launchChecked(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query))), null)
+        val v = launchChecked(Intent(Intent.ACTION_VIEW, ("geo:0,0?q=" + Uri.encode(query)).toUri()), null)
             ?: return fail(s(te, "I couldn't find a maps app.", "మ్యాప్స్ యాప్ కనిపించలేదు."))
         return checked(v, s(te, "Maps", "మ్యాప్స్"), te, s(te,
             "Showing \"$query\" on the map. Your maps app finds the nearest ones; say \"directions to …\" when you've picked one.",
@@ -566,7 +567,7 @@ class ActionExecutor(private val ctx: Context) {
             SettingsPage.ULTRON -> Settings.ACTION_APPLICATION_DETAILS_SETTINGS
         }
         if (p == SettingsPage.ULTRON) {
-            return if (start(Intent(action, Uri.parse("package:" + ctx.packageName)))) ok(s(te, "Opened ULTRON's app info. Permissions are under \"Permissions\".", "ULTRON యాప్ ఇన్ఫో తెరిచాను."))
+            return if (start(Intent(action, ("package:" + ctx.packageName).toUri()))) ok(s(te, "Opened ULTRON's app info. Permissions are under \"Permissions\".", "ULTRON యాప్ ఇన్ఫో తెరిచాను."))
             else fail(s(te, "I couldn't open ULTRON's app info.", "ULTRON యాప్ ఇన్ఫో తెరవలేకపోయాను."))
         }
         val v = launchChecked(Intent(action), null) ?: launchChecked(Intent(Settings.ACTION_SETTINGS), null)
@@ -601,7 +602,7 @@ class ActionExecutor(private val ctx: Context) {
     // ---------- search & calendar ----------
     private fun search(q: String, te: Boolean): ActionResult {
         val opened = start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, q)) ||
-            start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
+            start(Intent(Intent.ACTION_VIEW, ("https://www.google.com/search?q=" + Uri.encode(q)).toUri()))
         return if (opened) ok(s(te, "Searching for \"$q\". Your search app sends this query to the web.", "\"$q\" కోసం వెతుకుతున్నాను."))
         else fail(s(te, "I couldn't find a browser or search app.", "బ్రౌజర్ కనిపించలేదు."))
     }
@@ -616,7 +617,7 @@ class ActionExecutor(private val ctx: Context) {
     }
 
     private fun calendarOpen(te: Boolean): ActionResult {
-        val uri = Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")
+        val uri = ("content://com.android.calendar/time/${System.currentTimeMillis()}").toUri()
         return if (start(Intent(Intent.ACTION_VIEW, uri))) ok(s(te, "Opened your calendar.", "క్యాలెండర్ తెరిచాను."))
         else fail(s(te, "I couldn't find a calendar app.", "క్యాలెండర్ యాప్ కనిపించలేదు."))
     }
@@ -715,7 +716,7 @@ class ActionExecutor(private val ctx: Context) {
 
     private fun dial(c: Contact?, te: Boolean): ActionResult {
         c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
-        return if (start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(c.number))))) {
+        return if (start(Intent(Intent.ACTION_DIAL, ("tel:" + Uri.encode(c.number)).toUri()))) {
             ActionResult(true, false, s(te, "Opened the dialer with ${c.name}'s number. Press the call button to call. I never call by myself.",
                 "${c.name} నంబర్‌తో డయలర్ తెరిచాను. కాల్ చేయడానికి కాల్ బటన్ నొక్కు."))
         } else fail(s(te, "I couldn't open the dialer.", "డయలర్ తెరవలేకపోయాను."))
@@ -724,7 +725,7 @@ class ActionExecutor(private val ctx: Context) {
     private fun whatsapp(c: Contact?, text: String, te: Boolean): ActionResult {
         c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
         if (SafetyGate.isSensitiveText(text)) return fail(blockedMessage(te))
-        val uri = Uri.parse("https://wa.me/" + ContactRules.whatsappNumber(c.number) + "?text=" + Uri.encode(text))
+        val uri = ("https://wa.me/" + ContactRules.whatsappNumber(c.number) + "?text=" + Uri.encode(text)).toUri()
         val opened = start(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp")) ||
             start(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp.w4b"))
         return if (opened) ActionResult(true, false, s(te, "Opened WhatsApp with the text ready for ${c.name}. Press Send to send it. I never send by myself.",
@@ -735,7 +736,7 @@ class ActionExecutor(private val ctx: Context) {
     private fun sms(c: Contact?, text: String, te: Boolean): ActionResult {
         c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
         if (SafetyGate.isSensitiveText(text)) return fail(blockedMessage(te))
-        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(c.number))).putExtra("sms_body", text)
+        val i = Intent(Intent.ACTION_SENDTO, ("smsto:" + Uri.encode(c.number)).toUri()).putExtra("sms_body", text)
         return if (start(i)) ActionResult(true, false, s(te, "Opened your messages with the text ready for ${c.name}. Press Send to send it. I never send by myself.",
             "${c.name} కి మెసేజ్ సిద్ధం చేశాను. పంపడానికి Send నొక్కు."))
         else fail(s(te, "I couldn't find a messaging app.", "మెసేజ్ యాప్ కనిపించలేదు."))
