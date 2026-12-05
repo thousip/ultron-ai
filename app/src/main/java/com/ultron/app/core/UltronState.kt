@@ -124,6 +124,10 @@ data class UiState(
     val screenEnabled: Boolean = false,
     /** Phone-control setup checklist (label → status), read from Android. See UltronViewModel.phoneSetup(). */
     val phoneSetup: List<Pair<String, String>> = emptyList(),
+    /** Notification announcement settings (SONU). */
+    val announce: com.ultron.app.notify.AnnounceRules.Settings = com.ultron.app.notify.AnnounceRules.Settings(),
+    val announceLang: String = "auto",
+    val announceRepeatSec: Int = 60,
     val screenReadAt: Long = 0,           // when ULTRON last read the screen (0 = nothing held)
     // M10 launcher mode + reliability
     val launcherMode: Boolean = false,    // ULTRON offered as a Home app (you still choose it in Android)

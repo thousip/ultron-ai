@@ -29,8 +29,8 @@ class AgentGoalsTest {
         assertEquals(Command.PlaySearch("relaxing music", null), p("Play relaxing music."))
         assertEquals(Command.Media(MediaOp.PLAY), p("play music"))
         assertNull("chat, not a song", p("play a game with me"))
-        // YouTube has no play-from-search: results open instead.
-        assertEquals(Command.AppSearch("youtube", "a tutorial about arduino"), p("play a tutorial about arduino on youtube"))
+        // YouTube has no play-from-search: results open, then the first real video is tapped (YouTubePlay).
+        assertEquals(Command.YouTubePlay("a tutorial about arduino", 1), p("play a tutorial about arduino on youtube"))
     }
 
     @Test fun nowPlayingAndControls() {

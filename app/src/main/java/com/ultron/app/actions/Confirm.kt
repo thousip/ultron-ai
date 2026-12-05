@@ -19,9 +19,13 @@ object Confirm {
         }
         is Command.Call -> {
             val n = contact?.name ?: c.who
-            (if (te) "$n కి కాల్ చేయడానికి డయలర్ తెరవనా" else "Open the dialer to call $n") to
-                "Number: ${contact?.number ?: "?"}\nThe dialer opens with the number. YOU press Call. ULTRON never calls by itself."
+            (if (te) "$n కి కాల్ చేయనా" else "Call $n") to
+                "Number: ${contact?.number ?: "?"}\nULTRON places this call only because you say yes. Android asks once for the \"phone calls\" permission; without it the dialer opens and you press Call."
         }
+        is Command.NotifReply -> (if (te) "${c.who ?: "చివరి మెసేజ్"} కి \"${c.text}\" అని జవాబు పంపనా" else "Reply to ${c.who ?: "the latest message"}") to
+            "Text: \"${c.text}\"\nSent through that app's own Reply box in the notification, only after you say yes."
+        Command.ClearNotifications -> (if (te) "నోటిఫికేషన్లు క్లియర్ చేయనా" else "Clear your notifications") to
+            "Removes the notifications Android lets apps clear (ongoing ones like music stay). This can't be undone."
         is Command.Message -> {
             val n = contact?.name ?: c.who
             val app = if (c.whatsapp) "WhatsApp" else "your SMS app"
@@ -52,6 +56,15 @@ object Confirm {
 
     /** Progress text while an action runs (Status panel). */
     fun working(c: Command): String = when (c) {
+        is Command.YouTubePlay -> "Playing result ${c.n} for \"${c.query}\" on YouTube…"
+        Command.ReadLastNotification, Command.RepeatNotification -> "Reading the message…"
+        is Command.ReadAppNotifications -> "Reading ${c.app} notifications…"
+        Command.ClearNotifications -> "Clearing notifications…"
+        is Command.NotifReply -> "Replying…"
+        is Command.ContactLookup -> "Looking up ${c.who}…"
+        Command.CallLastMissed -> "Finding the last missed call…"
+        Command.PreviousApp -> "Switching back…"
+        is Command.AnnounceSetting -> "Changing announcements…"
         is Command.OpenApp -> "Opening ${c.name}…"
         is Command.Torch -> "Switching the flashlight…"
         is Command.Volume -> "Changing the volume…"

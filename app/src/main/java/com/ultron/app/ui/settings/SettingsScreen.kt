@@ -266,6 +266,25 @@ fun SettingsScreen(
         Item("Open ULTRON's App info (permissions)", onClick = { vm.openAppInfo() })
         Item("Refresh status", onClick = { vm.refreshPanels() })
 
+        Section("Notification announcements")
+        Info("When a notification arrives, SONU says who it's from: \"Ravi sent you a WhatsApp message. Say read it to hear it.\" " +
+            "Then say \"read it\", \"repeat that message\", \"reply to Ravi saying …\" (asks first), \"read my Instagram notification\", " +
+            "\"tell me my missed calls\", \"clear my notifications\" (asks first) or \"stop reading\". Needs Notification access. " +
+            "OTP, bank and password notifications are only called \"private\". Nothing is saved or sent to Gemini or anywhere else.")
+        val a = ui.announce
+        fun onOff(b: Boolean) = if (b) "ON" else "OFF"
+        Item("Announce notifications: ${onOff(a.on)} · tap to change", onClick = { vm.setAnnounce("on", !a.on) })
+        Item("Say the sender's name: ${onOff(a.sender)}", onClick = { vm.setAnnounce("sender", !a.sender) })
+        Item("Read the message preview automatically: ${onOff(a.preview)}", onClick = { vm.setAnnounce("preview", !a.preview) })
+        Item("Only important ones (messages, calls, reminders, urgent): ${onOff(a.importantOnly)}", onClick = { vm.setAnnounce("important", !a.importantOnly) })
+        Item("Quiet hours: ${onOff(a.quiet)}", onClick = { vm.setAnnounce("quiet", !a.quiet) })
+        Item("Quiet from ${a.quietFrom}:00 to ${a.quietTo}:00 · tap to change", onClick = { vm.cycleQuietHours() })
+        Item("Language: ${mapOf("auto" to "same as ULTRON's voice", "en" to "English", "te" to "Telugu")[ui.announceLang]} · tap to change", onClick = { vm.cycleAnnounceLang() })
+        Item("Same sender again: announced once per ${if (ui.announceRepeatSec < 60) "${ui.announceRepeatSec} s" else "${ui.announceRepeatSec / 60} min"} · tap to change", onClick = { vm.cycleAnnounceRepeat() })
+        Item("Test: announce my newest notification", onClick = { vm.testAnnouncement() })
+        if (!ui.notifAccess) Item("Allow Notification access", onClick = { vm.openNotificationAccess() })
+        Info("Announcements wait during phone calls and while ULTRON is talking. On ColorOS, turn battery optimization off for ULTRON or they may stop in the background.")
+
         Section("Research · optional")
         Info("\"Research …\" / \"look up …\" reads a short Wikipedia summary with its source link. Only the topic you say is sent to " +
             "Wikipedia (free, no key). Off by default.")

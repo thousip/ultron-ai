@@ -82,6 +82,41 @@ class Prefs(context: Context) {
         get() = p.getStringSet("hidden_notif_apps", emptySet()) ?: emptySet()
         set(v) = p.edit().putStringSet("hidden_notif_apps", v.toSet()).apply()
     /** Your preferred music app for "play …" / "resume" when you don't name one ("" = ULTRON picks). */
+    // ----- Notification announcements (SONU). Spoken on this phone only; never stored or sent. -----
+    var announceOn: Boolean
+        get() = p.getBoolean("announce_on", true)
+        set(v) = p.edit().putBoolean("announce_on", v).apply()
+    var announceSender: Boolean
+        get() = p.getBoolean("announce_sender", true)
+        set(v) = p.edit().putBoolean("announce_sender", v).apply()
+    /** Off by default: the message text is read only when you say "read it". */
+    var announcePreview: Boolean
+        get() = p.getBoolean("announce_preview", false)
+        set(v) = p.edit().putBoolean("announce_preview", v).apply()
+    var announceImportantOnly: Boolean
+        get() = p.getBoolean("announce_important", false)
+        set(v) = p.edit().putBoolean("announce_important", v).apply()
+    var quietHours: Boolean
+        get() = p.getBoolean("quiet_hours", false)
+        set(v) = p.edit().putBoolean("quiet_hours", v).apply()
+    var quietFrom: Int
+        get() = p.getInt("quiet_from", 22)
+        set(v) = p.edit().putInt("quiet_from", v).apply()
+    var quietTo: Int
+        get() = p.getInt("quiet_to", 7)
+        set(v) = p.edit().putInt("quiet_to", v).apply()
+    /** "auto" (ULTRON's voice language), "en" or "te". */
+    var announceLang: String
+        get() = p.getString("announce_lang", "auto") ?: "auto"
+        set(v) = p.edit().putString("announce_lang", v).apply()
+    /** Same sender in the same app within this many seconds is announced once. */
+    var announceRepeatSec: Int
+        get() = p.getInt("announce_repeat", 60)
+        set(v) = p.edit().putInt("announce_repeat", v).apply()
+    /** Android's "call phones" permission was already asked once (if denied, ULTRON falls back to the dialer). */
+    var callPermAsked: Boolean
+        get() = p.getBoolean("call_perm_asked", false)
+        set(v) = p.edit().putBoolean("call_perm_asked", v).apply()
     var musicApp: String
         get() = p.getString("music_app", "") ?: ""
         set(v) = p.edit().putString("music_app", v).apply()

@@ -117,7 +117,10 @@ class ActionExecutor(private val ctx: Context) {
             Command.CopyLastReply -> copy(lastReply, te)
             Command.ReadClipboard -> readClipboard(te)
             Command.ShareLastReply -> share(lastReply, te)
-            is Command.Call -> dial(contact, te)
+            is Command.Call -> call(contact, te)
+            is Command.YouTubePlay -> youtubePlay(c.query, c.n, te)
+            is Command.ContactLookup -> contactLookup(c.who, te)
+            Command.PreviousApp -> previousApp(te)
             is Command.Message -> if (c.whatsapp) whatsapp(contact, c.text, te) else sms(contact, c.text, te)
             is Command.Remember -> remember(c.text, te)
             Command.ListMemories -> listMemories(te)
@@ -188,7 +191,65 @@ class ActionExecutor(private val ctx: Context) {
             ?: return fail(s(te, "$label is installed but has no screen Android lets me open directly.", "$label ని నేరుగా తెరవలేను."))
         val v = launchChecked(intent, pkg)
             ?: return fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు."))
+        if (v == LaunchRules.Verdict.CONFIRMED || v == LaunchRules.Verdict.LIKELY) rememberLaunch(pkg, label)
         return LaunchRules.message(v, label, te)
+    }
+
+    // ---------- previous app (from ULTRON's own verified launches; Android doesn't tell apps your app history) ----------
+    private fun rememberLaunch(pkg: String, label: String) = synchronized(HISTORY) {
+        HISTORY.removeAll { it.first == pkg }
+        HISTORY.addLast(pkg to label)
+        while (HISTORY.size > 10) HISTORY.removeFirst()
+    }
+
+    private suspend fun previousApp(te: Boolean): ActionResult {
+        val front = frontPackage()
+        val target = synchronized(HISTORY) { HISTORY.toList() }.reversed().firstOrNull { it.first != front && it.first != ctx.packageName }
+            ?: return fail(s(te, "I don't know which app was before. I only remember apps I opened for you; say \"open\" and the app's name.",
+                "ముందు ఏ యాప్ ఉందో తెలియదు. యాప్ పేరు చెప్పు."))
+        return openPackage(target.second, target.first, te)
+    }
+
+    // ---------- YouTube: search, tap the Nth real result, check it plays ----------
+    private suspend fun youtubePlay(query: String, n: Int, te: Boolean): ActionResult {
+        val yt = "com.google.android.youtube"
+        val opened = appSearch("youtube", query, te)
+        if (!opened.success) return opened
+        val svc = ScreenReaderService.instance
+        if (svc == null || !prefs.phoneControl || !installed(yt)) return ActionResult(false, false, s(te,
+            "I opened YouTube results for \"$query\", but I can't tap result $n myself: turn on Phone control and the ULTRON screen reader (Settings → Phone control).",
+            "YouTube లో \"$query\" ఫలితాలు తెరిచాను, కానీ వీడియో నొక్కడానికి Phone control + screen reader కావాలి."))
+        var pick = ScreenReaderService.Pick()
+        val until = System.currentTimeMillis() + 7000
+        while (System.currentTimeMillis() < until) {
+            delay(500)
+            pick = withContext(Dispatchers.Main) { svc.pickYouTubeResult(n, yt) }
+            if (pick.title != null || (pick.found >= n)) break
+        }
+        phoneLog("youtube pick $n: found ${pick.found} videos, ${pick.ads} ads skipped, ${if (pick.title != null) "tapped" else if (pick.wrongApp) "YouTube not in front" else "not tapped"}")
+        val title = pick.title ?: return ActionResult(false, false, when {
+            pick.wrongApp -> s(te, "YouTube wasn't in front, so I didn't tap anything.", "YouTube ముందు లేదు, ఏమీ నొక్కలేదు.")
+            pick.found in 1 until n -> s(te, "I see only ${pick.found} video results on screen, so I didn't pick number $n. Say \"tap\" and a title.",
+                "${pick.found} వీడియోలే కనిపిస్తున్నాయి.")
+            else -> s(te, "YouTube results are open, but I couldn't recognise the videos on screen, so I didn't tap anything. Say \"tap\" and a title.",
+                "ఫలితాలు తెరిచాను కానీ వీడియోలు గుర్తించలేకపోయాను.")
+        })
+        val playing = mediaAgent.waitFor(yt, 8000) { it.state == com.ultron.app.media.MediaRules.State.PLAYING }
+        return if (playing != null) ok(s(te, "Playing \"${playing.title ?: title}\" on YouTube (result $n${if (pick.ads > 0) ", ads skipped" else ""}).",
+            "YouTube లో \"${playing.title ?: title}\" ప్లే అవుతోంది."))
+        else ActionResult(true, false, s(te, "I tapped result $n, \"$title\", but couldn't confirm it's playing" +
+            (if (mediaAgent.sessions() == null) " (allow Notification access so I can check)." else "."),
+            "\"$title\" నొక్కాను, కానీ ప్లే అవుతోందో నిర్ధారించలేకపోయాను."))
+    }
+
+    // ---------- contacts ----------
+    private suspend fun contactLookup(who: String, te: Boolean): ActionResult {
+        if (!hasContactsPermission()) return fail(s(te, "I need permission to read your contacts to find $who. Say it again and allow it.",
+            "$who ని వెతకడానికి కాంటాక్ట్స్ అనుమతి కావాలి."))
+        val l = findContacts(who)
+        if (l.isEmpty()) return fail(s(te, "I couldn't find $who in your contacts.", "$who కాంటాక్ట్స్‌లో లేరు."))
+        val shown = l.take(3).joinToString("; ") { "${it.name}: ${it.number}" }
+        return ok(if (l.size == 1) s(te, "$shown.", "$shown.") else s(te, "I found ${l.size} contacts: $shown.", "${l.size} కాంటాక్ట్‌లు: $shown."))
     }
 
     /** Fallback when getLaunchIntentForPackage gives nothing: the app's launcher activity, found the same way as the list. */
@@ -790,10 +851,35 @@ class ActionExecutor(private val ctx: Context) {
         emptyList()
     }
 
+    /**
+     * Places the call you confirmed (Android "phone calls" permission). Checked: the phone must switch to call audio
+     * within a few seconds; otherwise ULTRON says it couldn't confirm. Without the permission: the dialer, you press Call.
+     */
+    private suspend fun call(c: Contact?, te: Boolean): ActionResult {
+        c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
+        if (ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return dial(c, te)
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        if (!start(Intent(Intent.ACTION_CALL, ("tel:" + Uri.encode(c.number)).toUri()))) {
+            phoneLog("call: Android refused ACTION_CALL, dialer fallback")
+            return dial(c, te)
+        }
+        val until = System.currentTimeMillis() + 6000
+        while (System.currentTimeMillis() < until) {
+            delay(300)
+            if (am?.mode == android.media.AudioManager.MODE_IN_CALL || am?.mode == android.media.AudioManager.MODE_IN_COMMUNICATION) {
+                phoneLog("call: in call")
+                return ok(s(te, "Calling ${c.name} (${c.number}).", "${c.name} కి కాల్ చేస్తున్నాను."))
+            }
+        }
+        phoneLog("call: no in-call state seen")
+        return ActionResult(true, false, s(te, "I asked Android to call ${c.name} (${c.number}), but I couldn't confirm the call started. Check the screen.",
+            "${c.name} కి కాల్ చేయమని Android ని అడిగాను, కానీ నిర్ధారించలేకపోయాను."))
+    }
+
     private fun dial(c: Contact?, te: Boolean): ActionResult {
         c ?: return fail(s(te, "I couldn't find that contact.", "ఆ కాంటాక్ట్ కనిపించలేదు."))
         return if (start(Intent(Intent.ACTION_DIAL, ("tel:" + Uri.encode(c.number)).toUri()))) {
-            ActionResult(true, false, s(te, "Opened the dialer with ${c.name}'s number. Press the call button to call. I never call by myself.",
+            ActionResult(true, false, s(te, "Opened the dialer with ${c.name}'s number (${c.number}). Press Call: ULTRON doesn't have Android's phone-call permission, so it can't place the call itself.",
                 "${c.name} నంబర్‌తో డయలర్ తెరిచాను. కాల్ చేయడానికి కాల్ బటన్ నొక్కు."))
         } else fail(s(te, "I couldn't open the dialer.", "డయలర్ తెరవలేకపోయాను."))
     }
@@ -819,6 +905,9 @@ class ActionExecutor(private val ctx: Context) {
     }
 
     companion object {
+        /** Apps ULTRON opened (verified), newest last: "switch back" uses it. In memory only. */
+        private val HISTORY = ArrayDeque<Pair<String, String>>()
+
         /** Family words people say in Telugu/English → names often saved in contacts. */
         val FAMILY = mapOf(
             "అమ్మ" to listOf("amma", "mom", "mummy", "mother"), "amma" to listOf("mom", "mummy", "mother"),

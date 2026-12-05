@@ -12,14 +12,27 @@ object CommandRouter {
         FeatureRouter.control(t)?.let { return it }
         FeatureRouter.routines(t)?.let { return it }
         AliasRules.parse(t)?.let { return it }
+        // YouTube "search X and play the 2nd result" before GoalRouter (which would only open the results).
+        OperatorRouter.youtube(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         GoalRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         // "open YouTube and scroll down": two commands joined with "and", when both halves are commands.
         Regex("^(.+?) and (?:then )?(.+)$").find(t)?.takeIf { t.startsWith("open ") || t.startsWith("launch ") }?.let { m ->
             val a = parseOne(m.groupValues[1]); val b = parseOne(m.groupValues[2])
             if (a != null && b != null && a !is Command.Chain && b !is Command.Chain) return Command.Chain(listOf(a, b))
         }
+        // Multi-step plans with context: "open YouTube, search X and play the second result".
+        TaskPlanner.plan(t) { parseStep(it) }?.let { return it }
         if (t.contains("then") || t.contains("after that") || t.contains("తర్వాత")) FeatureRouter.chain(t) { parseOne(it) }?.let { return it }
         return parseOne(t)
+    }
+
+    /** One step of a plan: goals ("play my last paused song") and single commands, no chains. */
+    private fun parseStep(t: String): Command? {
+        val s = t.trim()
+        if (s.isEmpty()) return null
+        OperatorRouter.youtube(s)?.let { return it }
+        GoalRouter.parse(s)?.let { return it }
+        return parseOne(s)
     }
 
     /** One command from normalised text (no chains). */
@@ -27,6 +40,7 @@ object CommandRouter {
         if (t.isEmpty()) return null
         // Payments, banking, OTPs, passwords: always blocked, before anything else.
         screen(t)?.let { return it }   // before memory: "forget what you read" is about the screen
+        OperatorRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         GuardRouter.parse(t)?.let { return it }
         AgentRouter.parse(t)?.let { return it }   // "is this link safe …" must not be blocked for mentioning a bank
         LifeRouter.memory(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }

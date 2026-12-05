@@ -143,6 +143,30 @@ class ScreenReaderService : AccessibilityService() {
 
     enum class SearchStep { SUBMITTED, TYPED, NO_SEARCH, WRONG_APP, NOT_TYPED }
 
+    data class Pick(val title: String? = null, val found: Int = 0, val wrongApp: Boolean = false, val ads: Int = 0)
+
+    /**
+     * Taps the [n]th real video in YouTube's results (you asked for it by voice). Videos are recognised by YouTube's own
+     * accessibility descriptions ("… views … play video"); ads/sponsored items are skipped and never counted.
+     */
+    fun pickYouTubeResult(n: Int, pkg: String = "com.google.android.youtube"): Pick {
+        if (front() != pkg) return Pick(wrongApp = true)
+        val seen = LinkedHashMap<String, AccessibilityNodeInfo>()
+        var ads = 0
+        walk(rootInActiveWindow, 0) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val d = node.contentDescription?.toString() ?: return@walk
+            if (com.ultron.app.actions.YouTubeRules.isAd(d)) { ads++; return@walk }
+            if (com.ultron.app.actions.YouTubeRules.isVideoResult(d) && d !in seen) seen[d] = node
+        }
+        val ordered = seen.entries.sortedBy { e -> android.graphics.Rect().also { e.value.getBoundsInScreen(it) }.top }
+        val e = ordered.getOrNull(n - 1) ?: return Pick(found = ordered.size, ads = ads)
+        val target = clickableSelfOrParent(e.value) ?: return Pick(found = ordered.size, ads = ads)
+        if (front() != pkg) return Pick(wrongApp = true)
+        return if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) Pick(com.ultron.app.actions.YouTubeRules.title(e.key), ordered.size, ads = ads)
+        else Pick(found = ordered.size, ads = ads)
+    }
+
     private fun front(): String? = rootInActiveWindow?.packageName?.toString()
 
     /** The app's search text field: the focused one, else one that looks like search, else the only text field. */

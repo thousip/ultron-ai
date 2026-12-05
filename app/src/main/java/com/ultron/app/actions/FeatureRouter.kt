@@ -12,7 +12,7 @@ object FeatureRouter {
     // ---------- voice control ----------
     private val STOP = setOf(
         "stop", "cancel", "stop it", "stop talking", "stop listening", "be quiet", "quiet", "shut up", "enough", "never mind",
-        "nevermind", "stop everything", "cancel everything", "stop speaking", "stop the voice", "shut up please", "ఆపు", "ఆపేయ్", "ఆపండి", "ఆగు", "aapu", "apu",
+        "nevermind", "stop everything", "cancel everything", "stop speaking", "stop the voice", "stop reading", "stop announcing", "stop reading notifications", "be silent", "shut up please", "ఆపు", "ఆపేయ్", "ఆపండి", "ఆగు", "aapu", "apu",
     )
 
     fun control(t: String): Command? = when {

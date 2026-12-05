@@ -78,6 +78,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             filesFolder = prefs.filesFolder.takeIf { it.isNotBlank() }?.let { Uri.decode(it).substringAfterLast(':').substringAfterLast('/').ifBlank { "chosen folder" } },
             devRepo = prefs.devRepo,
             onlineResearch = prefs.onlineResearch,
+            announce = com.ultron.app.notify.Announcer.settings(prefs), announceLang = prefs.announceLang, announceRepeatSec = prefs.announceRepeatSec,
             phoneControl = prefs.phoneControl, handsFree = prefs.handsFree, wakeAck = prefs.wakeAck, onlineFirst = prefs.onlineFirst,
             wakeSensitivity = WakeWord.Sensitivity.entries.firstOrNull { it.name == prefs.wakeSensitivity } ?: WakeWord.Sensitivity.NORMAL,
             wakeEnabled = prefs.wakeEnabled, wakeScreenOnly = prefs.wakeScreenOnly, wakeModelReady = wakeModel.ready(), selectedId = prefs.selectedCharacter,
@@ -100,6 +101,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private var chainJob: Job? = null
 
     private val speechOut = SpeechOutput(app) { speaking ->
+        com.ultron.app.notify.Announcer.appSpeaking = speaking   // announcements wait while ULTRON talks
         _ui.update { it.copy(speaking = speaking) }
         // The "Sonu" listener lets go of the mic while ULTRON talks, so it never hears ULTRON's own voice.
         if (speaking && _ui.value.wakeRunning) WakeBus.requestPause()
@@ -331,52 +333,97 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (cmd != null) {
                 delay(250)
-                when (cmd) {
-                    Command.StopAll -> stopAll(userTe)
-                    Command.EmergencyStop -> emergencyStop()
-                    is Command.HandsFree -> { setHandsFree(cmd.on); respond(
-                        if (cmd.on) (if (userTe) "హ్యాండ్స్-ఫ్రీ ఆన్. ప్రతి జవాబు తర్వాత వింటాను. ఆపడానికి \"ఆపు\" అను." else "Hands-free is on. I'll listen again after each reply. Say \"stop\" to end.")
-                        else (if (userTe) "హ్యాండ్స్-ఫ్రీ ఆఫ్." else "Hands-free is off."), userTe, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE) }
-                    is Command.RoutineRun -> {
-                        val steps = actions.features.routines.get(cmd.name)
-                        val parsed = steps?.let { CommandRouter.parse(it) }
-                        if (parsed == null) respond(if (userTe) "\"${cmd.name}\" అనే రొటీన్ లేదు." else "There's no routine called \"${cmd.name}\". Say \"list my routines\".",
-                            userTe, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
-                        else runCommand(parsed, userTe, question, lastAnswer)
-                    }
-                    is Command.SuggestReply -> suggestReply(cmd.who, userTe)
-                    is Command.CameraLook -> cameraLook(cmd.question, userTe)
-                    is Command.AgentStart -> agentStart(cmd.name, userTe)
-                    is Command.AgentStop -> agentStop(cmd.name, userTe)
-                    Command.AgentStopAll -> { val n = agents.cancelAll(System.currentTimeMillis()); saveAgents()
-                        respond(if (userTe) "$n ఏజెంట్లు ఆపేశాను." else "Stopped $n agent${if (n == 1) "" else "s"}.", userTe, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE) }
-                    Command.AgentStatus -> agentStatus(userTe)
-                    Command.AgentLog -> respond(agents.log().take(6).joinToString(". ") { "${it.agent}: ${it.text}" }.ifEmpty { "The agent log is empty." },
-                        false, CharacterState.EXPLAINING, ReplyCategory.INFO)
-                    is Command.Compose -> compose(cmd, userTe)
-                    is Command.Translate -> translate(cmd, userTe)
-                    is Command.DevAsk -> devAsk(cmd.text, userTe)
-                    is Command.DevTask -> devTask(cmd.text, userTe)
-                    Command.DevWatchBuild -> watchBuild(userTe)
-                    is Command.PickReply -> {
-                        val d = replyDraft
-                        val text = d?.options?.getOrNull(cmd.n - 1)
-                        if (d == null || text == null) respond(if (userTe) "ముందు \"reply to <పేరు>\" అని అడుగు." else "Ask me \"reply to <name>\" first, then pick 1, 2 or 3.",
-                            userTe, CharacterState.EXPLAINING, ReplyCategory.INFO)
-                        else runCommand(Command.Message(d.who, text, d.whatsapp), userTe, question, lastAnswer)
-                    }
-                    is Command.ReminderAdd -> if (needsNotificationPermission()) {
-                        retryAfterPermission = { viewModelScope.launch { runCommand(cmd, userTe, question, lastAnswer) } }
-                        _ui.update { it.copy(permissionRequest = android.Manifest.permission.POST_NOTIFICATIONS) }
-                        respond(if (userTe) "రిమైండర్ చూపించడానికి నోటిఫికేషన్ అనుమతి కావాలి." else "To show reminders I need permission to post notifications.",
-                            userTe, CharacterState.EXPLAINING, ReplyCategory.CONFIRM)
-                    } else runCommand(cmd, userTe, question, lastAnswer)
-                    else -> runCommand(cmd, userTe, question, lastAnswer)
-                }
-            } else {
+                dispatch(cmd, userTe, question, lastAnswer)
+            } else if (!translateIntent(text, userTe, question, lastAnswer, turn)) {
                 converse(text, userTe, question, turn)
             }
         }
+    }
+
+    /** Runs a parsed command (spoken, typed, or translated by D21). */
+    private suspend fun dispatch(cmd: Command, userTe: Boolean, question: Boolean, lastAnswer: String?) {
+        when (cmd) {
+            Command.StopAll -> stopAll(userTe)
+            Command.EmergencyStop -> emergencyStop()
+            is Command.HandsFree -> { setHandsFree(cmd.on); respond(
+                if (cmd.on) (if (userTe) "హ్యాండ్స్-ఫ్రీ ఆన్. ప్రతి జవాబు తర్వాత వింటాను. ఆపడానికి \"ఆపు\" అను." else "Hands-free is on. I'll listen again after each reply. Say \"stop\" to end.")
+                else (if (userTe) "హ్యాండ్స్-ఫ్రీ ఆఫ్." else "Hands-free is off."), userTe, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE) }
+            is Command.RoutineRun -> {
+                val steps = actions.features.routines.get(cmd.name)
+                val parsed = steps?.let { CommandRouter.parse(it) }
+                if (parsed == null) respond(if (userTe) "\"${cmd.name}\" అనే రొటీన్ లేదు." else "There's no routine called \"${cmd.name}\". Say \"list my routines\".",
+                    userTe, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+                else runCommand(parsed, userTe, question, lastAnswer)
+            }
+            is Command.SuggestReply -> suggestReply(cmd.who, userTe)
+            is Command.CameraLook -> cameraLook(cmd.question, userTe)
+            is Command.AgentStart -> agentStart(cmd.name, userTe)
+            is Command.AgentStop -> agentStop(cmd.name, userTe)
+            Command.AgentStopAll -> { val n = agents.cancelAll(System.currentTimeMillis()); saveAgents()
+                respond(if (userTe) "$n ఏజెంట్లు ఆపేశాను." else "Stopped $n agent${if (n == 1) "" else "s"}.", userTe, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE) }
+            Command.AgentStatus -> agentStatus(userTe)
+            Command.AgentLog -> respond(agents.log().take(6).joinToString(". ") { "${it.agent}: ${it.text}" }.ifEmpty { "The agent log is empty." },
+                false, CharacterState.EXPLAINING, ReplyCategory.INFO)
+            is Command.Compose -> compose(cmd, userTe)
+            is Command.Translate -> translate(cmd, userTe)
+            is Command.DevAsk -> devAsk(cmd.text, userTe)
+            is Command.DevTask -> devTask(cmd.text, userTe)
+            Command.DevWatchBuild -> watchBuild(userTe)
+            is Command.PickReply -> {
+                val d = replyDraft
+                val text = d?.options?.getOrNull(cmd.n - 1)
+                if (d == null || text == null) respond(if (userTe) "ముందు \"reply to <పేరు>\" అని అడుగు." else "Ask me \"reply to <name>\" first, then pick 1, 2 or 3.",
+                    userTe, CharacterState.EXPLAINING, ReplyCategory.INFO)
+                else runCommand(Command.Message(d.who, text, d.whatsapp), userTe, question, lastAnswer)
+            }
+            is Command.ReminderAdd -> if (needsNotificationPermission()) {
+                retryAfterPermission = { viewModelScope.launch { runCommand(cmd, userTe, question, lastAnswer) } }
+                _ui.update { it.copy(permissionRequest = android.Manifest.permission.POST_NOTIFICATIONS) }
+                respond(if (userTe) "రిమైండర్ చూపించడానికి నోటిఫికేషన్ అనుమతి కావాలి." else "To show reminders I need permission to post notifications.",
+                    userTe, CharacterState.EXPLAINING, ReplyCategory.CONFIRM)
+            } else runCommand(cmd, userTe, question, lastAnswer)
+            Command.CallLastMissed -> {
+                val n = com.ultron.app.panels.NotifListener.items.value.filter { com.ultron.app.features.NotifRules.isCall(it) }.maxByOrNull { it.time }
+                val who = n?.let { com.ultron.app.notify.AnnounceRules.caller(it) }
+                when {
+                    !com.ultron.app.panels.NotifListener.connected.value -> respond(if (userTe) "మిస్డ్ కాల్స్ చూడటానికి నోటిఫికేషన్ యాక్సెస్ కావాలి." else
+                        "I need Notification access to see missed calls (Alerts panel → Allow).", userTe, CharacterState.EXPLAINING, ReplyCategory.ACTION_FAILED)
+                    who == null -> respond(if (userTe) "మిస్డ్ కాల్ నోటిఫికేషన్ ఏదీ లేదు." else "I don't see a missed-call notification with a name or number.",
+                        userTe, CharacterState.EXPLAINING, ReplyCategory.ACTION_FAILED)
+                    else -> runCommand(Command.Call(who), userTe, question, lastAnswer)   // the normal confirmed call flow
+                }
+            }
+            is Command.ContactLookup -> if (!actions.hasContactsPermission()) {
+                retryAfterPermission = { viewModelScope.launch { runCommand(cmd, userTe, question, lastAnswer) } }
+                _ui.update { it.copy(permissionRequest = android.Manifest.permission.READ_CONTACTS) }
+                respond(if (userTe) "కాంటాక్ట్స్ చదవడానికి అనుమతి కావాలి." else "To look up ${cmd.who}, I need permission to read your contacts. They stay on this phone.",
+                    userTe, CharacterState.EXPLAINING, ReplyCategory.CONFIRM)
+            } else runCommand(cmd, userTe, question, lastAnswer)
+            else -> runCommand(cmd, userTe, question, lastAnswer)
+        }
+    }
+
+    /**
+     * D21 intent translator: a request that LOOKS like a phone action but the offline parser didn't understand is
+     * rephrased by Cloud AI into ULTRON's fixed command language, then parsed and safety-checked like anything you say.
+     * Only your own words are sent (same rules as Cloud AI chat). False = not translated: answer as chat.
+     */
+    private suspend fun translateIntent(text: String, userTe: Boolean, question: Boolean, lastAnswer: String?, turn: Long): Boolean {
+        if (!_ui.value.cloudAi || !com.ultron.app.actions.IntentTranslator.looksLikeAction(text)) return false
+        if (GeminiRequest.refuseReason(text) != null || !isOnline()) return false
+        val r = route()
+        if (r.isEmpty()) return false
+        _ui.update { it.copy(progress = if (userTe) "అర్థం చేసుకుంటున్నాను…" else "Understanding your request…") }
+        val res = try {
+            withContext(Dispatchers.IO) { cloud.ask(text, r, deadlineMs = 8_000, system = com.ultron.app.actions.IntentTranslator.systemPrompt()) }
+        } finally { _ui.update { it.copy(progress = null) } }
+        if (turn != turnSeq) return true   // you said something newer meanwhile
+        val acc = com.ultron.app.actions.IntentTranslator.accept((res as? CloudClient.Result.Ok)?.text) { CommandRouter.parse(it) }
+        DiagLog.add(DiagLog.Cat.CLOUD, "Intent translator: " + (acc?.second?.javaClass?.simpleName ?: "no command (answered as chat)"))
+        if (acc == null) return false
+        showMessage(if (userTe) "అర్థం: \"${acc.first}\"" else "Understood as: \"${acc.first}\"")
+        dispatch(acc.second, userTe, question, lastAnswer)
+        return true
     }
 
     /** A message that is not a phone command. See BrainRouter for who answers and why. */
@@ -741,6 +788,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                     launcherMode = launcher.available(), isDefaultHome = launcher.isDefaultHome(),
                     batteryUnrestricted = launcher.batteryUnrestricted(), lastCrash = CrashLog.read(getApplication())?.lineSequence()?.take(2)?.joinToString(" · "),
                     phoneSetup = phoneSetup(notif),
+                    announce = com.ultron.app.notify.Announcer.settings(prefs), announceLang = prefs.announceLang, announceRepeatSec = prefs.announceRepeatSec,
                 )
             }
         }
@@ -779,7 +827,12 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             },
             "Microphone" to if (granted(android.Manifest.permission.RECORD_AUDIO)) "allowed ✓" else "not allowed (asked when you tap the mic)",
             "Contacts" to if (granted(android.Manifest.permission.READ_CONTACTS)) "allowed ✓" else "not allowed (asked when you say \"call …\")",
-            "Notification access" to if (notifAccess) "allowed ✓" else "off (needed to read notifications and to see, resume and check songs)",
+            "Notification access" to if (notifAccess) "allowed ✓" else "off (needed to announce and read notifications, reply, and to see, resume and check songs)",
+            "Notification announcements" to if (!prefs.announceOn) "off" else if (notifAccess) "on ✓" else "on, but waiting for Notification access",
+            "Phone calls" to if (granted(android.Manifest.permission.CALL_PHONE)) "allowed ✓ (calls are placed only after your yes)"
+                else if (prefs.callPermAsked) "not allowed: the dialer opens and you press Call" else "asked the first time you confirm a call",
+            "Post notifications" to if (android.os.Build.VERSION.SDK_INT < 33 || granted(android.Manifest.permission.POST_NOTIFICATIONS)) "allowed ✓" else "not allowed (needed for reminders and the wake-word notice)",
+            "Battery optimization" to if (launcher.batteryUnrestricted()) "off for ULTRON ✓" else "ON: ColorOS may stop announcements and the wake word in the background",
             "Camera" to "not needed: ULTRON opens your camera app",
             "Location" to "not needed: ULTRON never reads your location",
             "Last phone action" to (last ?: "none yet"),
@@ -892,13 +945,19 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             for ((i, step) in chain.steps.withIndex()) {
                 _ui.update { it.copy(progress = "Step ${i + 1} of $n: ${Confirm.working(step)}", plan = com.ultron.app.actions.PlanRules.lines(chain.steps, i)) }
                 DiagLog.add(DiagLog.Cat.SYSTEM, "Chain step ${i + 1}/$n: ${step.javaClass.simpleName}")
-                val r = actions.run(step, te, lastAnswer, null)
+                var r = actions.run(step, te, lastAnswer, null)
+                // Recover once, only for steps that are safe to repeat (opening, navigating, searching, media keys).
+                if (!r.success && com.ultron.app.actions.PlanRules.retryable(step)) {
+                    DiagLog.add(DiagLog.Cat.SYSTEM, "Chain step ${i + 1}: retrying once")
+                    delay(900)
+                    r = actions.run(step, te, lastAnswer, null)
+                }
                 if (!r.success) { failure = r.message; _ui.update { it.copy(plan = com.ultron.app.actions.PlanRules.lines(chain.steps, i, failedAt = i)) }; break }
                 done++
                 // A step that ANSWERS something (read the screen, what's playing, notifications…) is said at the end.
-                if (step !is Command.OpenApp && step !is Command.OpenSettings && step !is Command.Nav && step !is Command.Tap) lastAnswerText = r.message
+                if (step !is Command.OpenApp && step !is Command.OpenSettings && step !is Command.Nav && step !is Command.Tap && step !is Command.PreviousApp) lastAnswerText = r.message
                 // After opening an app, give it time to appear before the next step acts on it.
-                if (step is Command.OpenApp || step is Command.OpenSettings) waitForForegroundChange()
+                if (step is Command.OpenApp || step is Command.OpenSettings || step is Command.PreviousApp) waitForForegroundChange()
                 else delay(700)
             }
             _ui.update { it.copy(chainRunning = false, progress = null, plan = if (failure == null) com.ultron.app.actions.PlanRules.lines(chain.steps, n) else it.plan) }
@@ -1198,6 +1257,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         if (agents.cancelAll(System.currentTimeMillis()) > 0) { saveAgents(); DiagLog.add(DiagLog.Cat.SYSTEM, "Stop: agents cancelled") }
         speechOut.stop()
         speechIn.stop()
+        com.ultron.app.notify.Announcer.stop()
         _ui.update { it.copy(listening = false, partial = "", level = 0f, chainRunning = false, progress = null, cloudBusy = false, state = CharacterState.IDLE) }
         WakeBus.requestResume()
         showMessage(if (te) "ఆపేశాను." else "Stopped.")
@@ -1219,6 +1279,40 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     fun setWakeAck(on: Boolean) { prefs.wakeAck = on; _ui.update { it.copy(wakeAck = on) } }
     fun setOnlineFirst(on: Boolean) { prefs.onlineFirst = on; _ui.update { it.copy(onlineFirst = on) } }
 
+    // ---------- notification announcements ----------
+    fun setAnnounce(what: String, on: Boolean) {
+        when (what) {
+            "on" -> prefs.announceOn = on
+            "sender" -> prefs.announceSender = on
+            "preview" -> prefs.announcePreview = on
+            "important" -> prefs.announceImportantOnly = on
+            "quiet" -> prefs.quietHours = on
+        }
+        if (what == "on" && !on) com.ultron.app.notify.Announcer.stop()
+        _ui.update { it.copy(announce = com.ultron.app.notify.Announcer.settings(prefs)) }
+    }
+    fun cycleAnnounceLang() {
+        prefs.announceLang = when (prefs.announceLang) { "auto" -> "en"; "en" -> "te"; else -> "auto" }
+        _ui.update { it.copy(announceLang = prefs.announceLang) }
+    }
+    fun cycleQuietHours() {
+        val opts = listOf(22 to 7, 23 to 6, 21 to 8, 0 to 6)
+        val i = opts.indexOf(prefs.quietFrom to prefs.quietTo)
+        val (f, t) = opts[(i + 1) % opts.size]
+        prefs.quietFrom = f; prefs.quietTo = t
+        _ui.update { it.copy(announce = com.ultron.app.notify.Announcer.settings(prefs)) }
+    }
+    fun cycleAnnounceRepeat() {
+        val opts = listOf(20, 60, 300, 900)
+        prefs.announceRepeatSec = opts[(opts.indexOf(prefs.announceRepeatSec) + 1) % opts.size]
+        _ui.update { it.copy(announceRepeatSec = prefs.announceRepeatSec) }
+    }
+    fun testAnnouncement() {
+        val n = com.ultron.app.panels.NotifListener.items.value.maxByOrNull { it.time }
+        if (n == null) return showMessage("No notification to announce right now. Ask someone to message you.")
+        com.ultron.app.notify.Announcer.announceNow(getApplication(), n)
+    }
+
     fun setPhoneControl(on: Boolean) {
         prefs.phoneControl = on
         _ui.update { it.copy(phoneControl = on) }
@@ -1232,6 +1326,14 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmAction() {
         val p = _ui.value.pendingAction ?: return
         _ui.update { it.copy(pendingAction = null) }
+        // You said yes to a call: Android's "phone calls" permission is asked once. Without it, the dialer opens instead.
+        if (p.command is Command.Call && !prefs.callPermAsked &&
+            getApplication<Application>().checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.callPermAsked = true
+            retryAfterPermission = { viewModelScope.launch { execute(p.command, p.te, p.lastAnswer, p.contact) } }
+            _ui.update { it.copy(permissionRequest = android.Manifest.permission.CALL_PHONE) }
+            return
+        }
         viewModelScope.launch { execute(p.command, p.te, p.lastAnswer, p.contact) }
     }
 
@@ -1253,7 +1355,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         val asked = _ui.value.permissionRequest
         _ui.update { it.copy(permissionRequest = null) }
         // Notifications are optional for the wake word: continue without them.
-        if (!granted && asked == android.Manifest.permission.POST_NOTIFICATIONS) {
+        // Optional permissions: continue without them (no call permission = the dialer opens and you press Call).
+        if (!granted && (asked == android.Manifest.permission.POST_NOTIFICATIONS || asked == android.Manifest.permission.CALL_PHONE)) {
             val r = retryAfterPermission; retryAfterPermission = null; r?.invoke(); return
         }
         val retry = retryAfterPermission

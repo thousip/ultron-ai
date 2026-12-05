@@ -37,8 +37,8 @@ class AppMatcherConfirmTest {
     @Test fun confirmationTextIsClear() {
         val t = { h: Int, m: Int -> "%d:%02d".format(h, m) }
         val (title, detail) = Confirm.describe(Command.Call("amma"), Contact("Amma", "+911234567890"), false, t)
-        assertEquals("Open the dialer to call Amma", title)
-        assertTrue(detail.contains("YOU press Call"))
+        assertEquals("Call Amma", title)
+        assertTrue(detail.contains("only because you say yes") && detail.contains("+911234567890"))
         val (mt, md) = Confirm.describe(Command.Message("ravi", "late"), Contact("Ravi", "999"), false, t)
         assertTrue(mt.contains("Ravi") && md.contains("YOU press Send") && md.contains("\"late\""))
         assertEquals("Set an alarm for 6:30", Confirm.describe(Command.Alarm(6, 30), null, false, t).first)

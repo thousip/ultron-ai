@@ -54,7 +54,57 @@ class FeatureExecutor(private val ctx: Context) {
         is Command.ReadNotifications -> notifs(te) { items ->
             ok(NotifRules.summary(items, System.currentTimeMillis(), c.importantOnly, te))
         }
-        is Command.ReadMessages -> notifs(te) { items -> ok(NotifRules.messages(items, c.from, te)) }
+        is Command.ReadMessages -> notifs(te) { items ->
+            if (c.from == null) ok(NotifRules.messages(items, null, te))
+            else NotifRules.latestMessage(items, c.from)?.let { m -> lastRead = m; ok(com.ultron.app.notify.AnnounceRules.readOut(m, te)) }
+                ?: ok(s(te, "There's no message from ${c.from} in your notifications. Apps don't share their chat history; open the chat and say \"read the screen\".",
+                    "${c.from} నుండి నోటిఫికేషన్లలో మెసేజ్ లేదు."), verified = true)
+        }
+        // ----- SONU: follow-ups to an announcement -----
+        Command.ReadLastNotification -> notifs(te) { items ->
+            val a = com.ultron.app.notify.Announcer.last
+            // The notification may have been updated since ("2 new messages"): read its newest text.
+            val n = a?.let { x -> items.firstOrNull { it.key == x.key } ?: x } ?: NotifRules.latestMessage(items, null) ?: items.maxByOrNull { it.time }
+            lastRead = n
+            ok(com.ultron.app.notify.AnnounceRules.readOut(n, te))
+        }
+        Command.RepeatNotification -> (lastRead ?: com.ultron.app.notify.Announcer.last).let { n ->
+            if (n == null) ok(s(te, "I haven't read a message yet.", "ఇంకా ఏ మెసేజ్ చదవలేదు.")) else ok(com.ultron.app.notify.AnnounceRules.readOut(n, te))
+        }
+        is Command.ReadAppNotifications -> notifs(te) { items ->
+            val key = c.app.replace(" ", "")
+            val l = items.filter { it.app.replace(" ", "").contains(key, true) || it.pkg.contains(key, true) }.sortedByDescending { it.time }
+            if (l.isEmpty()) ok(s(te, "No ${c.app} notifications right now.", "${c.app} నోటిఫికేషన్లు లేవు."))
+            else { lastRead = l.first(); ok(l.take(3).joinToString(" ") { com.ultron.app.notify.AnnounceRules.readOut(it, te) } + (if (l.size > 3) s(te, " And ${l.size - 3} more.", " ఇంకా ${l.size - 3}.") else "")) }
+        }
+        Command.ClearNotifications -> clearNotifs(te)
+        is Command.NotifReply -> notifs(te) { items ->
+            val m = NotifRules.latestMessage(items, c.who)
+            val svc = com.ultron.app.panels.NotifListener.instance
+            when {
+                m == null -> fail(s(te, "There's no message${c.who?.let { " from $it" } ?: ""} in your notifications to reply to.", "జవాబు ఇవ్వడానికి మెసేజ్ లేదు."))
+                m.text == com.ultron.app.panels.PanelRules.HIDDEN -> fail(blockedText(te))
+                svc == null || !com.ultron.app.panels.NotifListener.canReply(m.key) -> fail(s(te,
+                    "That ${m.app} notification has no Reply box I can use. Say \"message ${m.title} on WhatsApp saying ${c.text}\" to prepare it in the app.",
+                    "ఆ నోటిఫికేషన్‌లో Reply బాక్స్ లేదు."))
+                svc.reply(m.key, c.text) -> ActionResult(true, false, s(te,
+                    "Sent your reply \"${c.text}\" to ${m.title} through ${m.app}'s notification Reply box. ${m.app} doesn't tell me whether it was delivered.",
+                    "${m.title} కి \"${c.text}\" జవాబు పంపాను (${m.app} Reply ద్వారా)."))
+                else -> fail(s(te, "${m.app} didn't accept the reply, so nothing was sent.", "జవాబు పంపలేకపోయాను."))
+            }
+        }
+        is Command.AnnounceSetting -> {
+            when (c.what) {
+                "on" -> prefs.announceOn = c.on
+                "preview" -> prefs.announcePreview = c.on
+                "quiet" -> prefs.quietHours = c.on
+                "important" -> prefs.announceImportantOnly = c.on
+            }
+            if (c.what == "on" && !c.on) com.ultron.app.notify.Announcer.stop()
+            val what = mapOf("on" to "Notification announcements", "preview" to "Reading message previews", "quiet" to "Quiet hours (${prefs.quietFrom}:00–${prefs.quietTo}:00)", "important" to "Announcing only important notifications")[c.what] ?: c.what
+            ok(s(te, "$what: ${if (c.on) "on" else "off"}." + (if (c.on && c.what == "on" && !com.ultron.app.panels.NotifListener.connected.value) " Allow Notification access too, or I can't hear them." else ""),
+                "$what ${if (c.on) "ఆన్" else "ఆఫ్"}."))
+        }
         is Command.NotifFilter -> {
             val set = prefs.hiddenNotifApps.toMutableSet().apply { if (c.hide) add(c.app) else removeAll { it.equals(c.app, true) } }
             prefs.hiddenNotifApps = set
@@ -350,6 +400,22 @@ class FeatureExecutor(private val ctx: Context) {
         return if (scheduled) ok(s(te, "Okay, I'll remind you to ${c.text} $w. (Android may deliver it a few minutes late in battery saver.)",
             "సరే, $w ${c.text} అని గుర్తు చేస్తాను."))
         else fail(s(te, "I saved it but Android didn't accept the reminder alarm.", "సేవ్ చేశాను కానీ Android అలారం అంగీకరించలేదు."))
+    }
+
+    /** The message read last ("repeat that message"). In memory only. */
+    private var lastRead: com.ultron.app.panels.NotifItem? = null
+
+    private fun blockedText(te: Boolean) = s(te, "That one is private (a code or bank notification), so I won't use it.", "అది ప్రైవేట్, ఉపయోగించను.")
+
+    private suspend fun clearNotifs(te: Boolean): ActionResult {
+        val svc = com.ultron.app.panels.NotifListener.instance
+            ?: return fail(s(te, "Notification access isn't connected. Allow it in the Alerts panel.", "నోటిఫికేషన్ యాక్సెస్ కనెక్ట్ కాలేదు."))
+        val before = com.ultron.app.panels.NotifListener.items.value.size
+        try { svc.cancelAllNotifications() } catch (_: Exception) { return fail(s(te, "Android didn't let me clear them.", "క్లియర్ చేయలేకపోయాను.")) }
+        kotlinx.coroutines.delay(700)
+        val left = com.ultron.app.panels.NotifListener.items.value.size
+        return ok(s(te, "Cleared ${(before - left).coerceAtLeast(0)} notifications." + (if (left > 0) " $left stay: Android doesn't let apps clear those." else ""),
+            "నోటిఫికేషన్లు క్లియర్ చేశాను."))
     }
 
     private fun notifs(te: Boolean, block: (List<com.ultron.app.panels.NotifItem>) -> ActionResult): ActionResult {

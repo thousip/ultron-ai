@@ -60,6 +60,27 @@ sealed interface Command {
     data class SetAlias(val alias: String, val app: String) : Command
     data class RemoveAlias(val alias: String) : Command
     data object ListAliases : Command
+    // ----- SONU operator (2026-12-05 mission) -----
+    /** YouTube: search, then tap the Nth real video result (ads skipped) and check it plays. */
+    data class YouTubePlay(val query: String, val n: Int = 1) : Command
+    /** "read it" / "read message": the notification ULTRON just announced. */
+    data object ReadLastNotification : Command
+    /** "repeat that message". */
+    data object RepeatNotification : Command
+    /** "read my Instagram notification". */
+    data class ReadAppNotifications(val app: String) : Command
+    /** "clear my notifications" (asks first; only notifications Android lets apps clear). */
+    data object ClearNotifications : Command
+    /** Reply through the notification's own reply box (RemoteInput); asks first. [who] null = latest message. */
+    data class NotifReply(val who: String?, val text: String) : Command
+    /** "find John's number" (Contacts permission). */
+    data class ContactLookup(val who: String) : Command
+    /** "call the last missed caller" → the normal confirmed Call flow. */
+    data object CallLastMissed : Command
+    /** "switch back" / "previous app": the app before the current one, from ULTRON's verified launches. */
+    data object PreviousApp : Command
+    /** Notification announcement settings by voice. */
+    data class AnnounceSetting(val what: String, val on: Boolean) : Command
     /** Opens turn-by-turn directions in your maps app; YOU press Start. */
     data class Navigate(val destination: String) : Command
     /** Several commands said together with "then". Each step is checked by the SafetyGate on its own. */

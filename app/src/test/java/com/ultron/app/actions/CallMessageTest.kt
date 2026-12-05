@@ -46,7 +46,9 @@ class CallMessageTest {
     @Test fun manifestHasNoSilentCallOrSendPermissions() {
         val f = listOf(File("src/main/AndroidManifest.xml"), File("app/src/main/AndroidManifest.xml")).first { it.exists() }
         val m = f.readText()
-        listOf("CALL_PHONE", "SEND_SMS", "READ_SMS", "RECEIVE_SMS", "ANSWER_PHONE_CALLS", "WRITE_CONTACTS", "MANAGE_EXTERNAL_STORAGE")
+        // CALL_PHONE is allowed since the SONU mission (2026-12-05): a call is placed only after your on-screen/voice "yes".
+        assertEquals(SafetyGate.Level.CONFIRM, SafetyGate.level(Command.Call("amma")))
+        listOf("SEND_SMS", "READ_SMS", "RECEIVE_SMS", "ANSWER_PHONE_CALLS", "WRITE_CONTACTS", "MANAGE_EXTERNAL_STORAGE")
             .forEach { assertFalse("$it must not be requested", m.contains("android.permission.$it\"")) }
     }
 }

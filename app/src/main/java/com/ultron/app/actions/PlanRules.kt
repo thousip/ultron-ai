@@ -15,4 +15,8 @@ object PlanRules {
         }
         "${mark.sign} ${Confirm.working(c).removeSuffix("…")}"
     }
+
+    /** Steps that are safe to try a second time after a failure (they don't send, delete, buy or type anything). */
+    fun retryable(c: Command): Boolean = c is Command.OpenApp || c is Command.OpenSettings || c is Command.Nav || c is Command.AppSearch ||
+        c is Command.MediaResume || c is Command.Media || c is Command.PlaceSearch || c is Command.Search || c is Command.PreviousApp
 }

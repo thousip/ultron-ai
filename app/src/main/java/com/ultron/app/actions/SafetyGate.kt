@@ -16,6 +16,10 @@ object SafetyGate {
         is Command.AppSearch -> if (isSensitiveText(c.query) || isFinanceName(c.app)) Level.BLOCKED else Level.SAFE
         is Command.PlaySearch -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
         is Command.PlaceSearch -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
+        is Command.YouTubePlay -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
+        // Replying sends a message: always your "yes" first. Clearing notifications can't be undone.
+        is Command.NotifReply -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.CONFIRM
+        Command.ClearNotifications -> Level.CONFIRM
         is Command.Tap -> if (isBlockedRequest(c.label)) Level.BLOCKED else if (com.ultron.app.screen.AutomationRules.risky(c.label)) Level.CONFIRM else Level.SAFE
         is Command.TypeText -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.CONFIRM
         is Command.RoutineSave -> if (isBlockedRequest(c.steps) || isSensitiveText(c.steps)) Level.BLOCKED else Level.SAFE
