@@ -109,3 +109,15 @@ Recovery point: tag `build19-baseline` (384d42f). Every stage: code → local un
 - Tests: 163 pure-Kotlin tests pass locally (was 76); CI runs all 176 test methods. Lint: 0 errors, 64 warnings (44 `UseKtx` style hints).
 - Not run: offline acoustic wake-word test (Python Vosk install blocked).
 - **Not done:** any phone test of v0.12. Nothing here is called working until you test it.
+
+## 2026-12-05 — v0.13: phone-control fix, agent layer, release candidate
+
+| Step | Commit | Build | What |
+|---|---|---|---|
+| Phone-control fix | cb0f848 | #34 ✅ | Launches reported only with evidence; ambiguity prompts; phrasing fixes; setup checklist |
+| Agent layer | 5c87fbc–86772d8 | #38 ✅ | GoalRouter, MediaAgent (MediaSession), play-from-search, in-app/place search, Stop cancels Gemini |
+| Adapters + memory | f82c77c | #41 ✅ | Universal in-app search (Accessibility), nicknames, music app, visible plan, screen read in chains (D19, D20) |
+| Release prep | release/v0.13 | #43 | Version 0.13, signed release variant, CI signature gate, release notes, short phone checklist |
+
+- Tests: the pure-Kotlin router and rules tests run locally (95, 0 failures); CI runs the whole unit-test suite.
+- **Not done:** any phone test of v0.13. No GitHub Release is published until the checklist passes.

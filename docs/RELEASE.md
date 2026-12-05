@@ -1,4 +1,8 @@
-# ULTRON release notes and install guide (v0.11.x, test release)
+# ULTRON install guide
+
+> **Current: v0.13 release candidate.** What's new: [RELEASE-NOTES-v0.13.md](RELEASE-NOTES-v0.13.md) · test it: [PHONE-CHECKLIST-v0.13.md](PHONE-CHECKLIST-v0.13.md). The sections below still apply. Two APKs are offered now: `ultron-apk` (default) and `ultron-apk-release` (faster); both use the same key and install as updates.
+
+## (Original v0.11 test-release guide)
 
 **This is a test release.** Every milestone (M0–M10) is built and unit-tested, but **none of M3–M10 is phone-tested yet.**
 Use the checklists `docs/M3-test.md` … `docs/M10-test.md` and report what works.
@@ -19,9 +23,9 @@ The signing certificate SHA-256 starts with `9a3fe9c9`. Every build is checked a
 | Notifications (post) | Turning the wake word on (Android 13+) | The "listening" notification |
 | Set alarm | Never asked (normal permission) | Asking the Clock app to set alarms/timers |
 | Internet | Never asked (normal permission) | Only optional Cloud AI and the wake-model download |
-| Notification access | You allow it in Android (Alerts panel button) | Alerts panel |
+| Notification access | You allow it in Android (Alerts panel button) | Alerts panel; seeing, resuming and checking songs (v0.13) |
 | Usage access | You allow it in Android (Apps panel button) | Recent apps panel |
-| Accessibility "ULTRON screen reader" | You enable it in Android | Screen reading, only when you press the shortcut |
+| Accessibility "ULTRON screen reader" | You enable it in Android | Screen reading when you press the shortcut or ask; phone control (back, scroll, tap, in-app search); confirming app launches |
 | Home app | You choose it in Android | Launcher mode |
 
 **Never requested:** call or SMS sending, reading SMS, writing contacts, storage access, location.

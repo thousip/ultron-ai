@@ -124,3 +124,11 @@ Blocked by external authorization: Spotify library control (Spotify developer ap
 - Universal in-app search adapter, app nicknames, preferred music app, visible plan, screen read in chains (D20), D19 recorded.
 - Local tests: **95, 0 failures**. CI build #41: green (unit tests, debug APK, lint).
 - Physical-device status: pending (DEVICE-TEST-PLAN A-15…A-20).
+
+## Release preparation (v0.13 release candidate)
+- Version 0.13.<build>; versionCode = build number (always grows → installs as an update).
+- New signed **release** variant (same ULTRON key, no shrinking) next to the debug APK. Build #43: both APKs signed `9a3fe9c9`, verified by a new CI gate that **fails** the build otherwise. Release APK 20.0 MB vs debug 24.3 MB; the manifest shows 0.13.43 (not debuggable).
+- Pre-release scan: no keystores or real keys tracked (only fake test keys); permissions unchanged.
+- Release notes: docs/RELEASE-NOTES-v0.13.md · short checklist: docs/PHONE-CHECKLIST-v0.13.md.
+- **Not done on purpose:** no GitHub Release or tag. Publishing waits for your phone checklist and "publish v0.13".
+- The release APK is untested on the phone. If anything behaves differently from the debug APK, use the debug APK.
