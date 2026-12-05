@@ -48,6 +48,20 @@ class ScreenReaderService : AccessibilityService() {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_SCREEN, true))
     }
 
+    /**
+     * One read of the app in front RIGHT NOW, for a voice request ("open Settings then read the screen").
+     * Null if ULTRON itself is in front (nothing to read). Same filters as the shortcut read (no passwords, banking blocked).
+     */
+    fun readNow(): ScreenSnapshot? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg.isEmpty() || pkg == packageName) return null
+        val texts = mutableListOf<String>()
+        collect(root, texts, 0)
+        val app = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+        return ScreenRules.snapshot(pkg, app, texts, System.currentTimeMillis()).also { snapshot.value = it }
+    }
+
     private fun collect(n: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
         if (n == null || depth > 40 || out.size > 300) return
         if (!n.isPassword && n.isVisibleToUser) {

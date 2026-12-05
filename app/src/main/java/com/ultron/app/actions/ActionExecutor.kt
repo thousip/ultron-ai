@@ -728,15 +728,17 @@ class ActionExecutor(private val ctx: Context) {
     }
 
     // ---------- screen awareness (M9) ----------
-    private fun readScreen(full: Boolean, te: Boolean): ActionResult {
+    private suspend fun readScreen(full: Boolean, te: Boolean): ActionResult {
         if (!ScreenReaderService.enabled.value) return fail(s(te,
             "Screen reading is off. In Settings → Screen awareness, open Accessibility and turn on \"ULTRON screen reader\". It reads only when you press its shortcut.",
             "స్క్రీన్ చదవడం ఆఫ్‌లో ఉంది. Settings → Screen awareness లో ఆన్ చేయి."))
-        val snap = ScreenReaderService.snapshot.value
+        var snap = ScreenReaderService.snapshot.value
+        // You asked by voice and Phone control is ON: read the app in front now (used in chains like "open X then read the screen").
+        if (prefs.phoneControl) ScreenReaderService.instance?.let { svc -> withContext(Dispatchers.Main) { svc.readNow() } }?.let { snap = it }
         if (!ScreenRules.fresh(snap, System.currentTimeMillis())) return fail(s(te,
-            "Open the app you want me to read, then press the accessibility shortcut. I only read when you do that.",
+            "Open the app you want me to read, then press the accessibility shortcut. Or, with Phone control on, say \"open <app> then read the screen\". I only read when you ask.",
             "చదవాల్సిన యాప్ తెరిచి, యాక్సెసిబిలిటీ షార్ట్‌కట్ నొక్కు."))
-        return ok(ScreenRules.describe(snap!!, te, full))
+        return ok(ScreenRules.describe(snap!!, te, full))   // never sent to Cloud AI (D7)
     }
 
     // ---------- memory (M6): verified by reading the file back ----------
