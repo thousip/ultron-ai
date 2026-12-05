@@ -101,11 +101,16 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
 
     private val speechOut = SpeechOutput(app) { speaking ->
         _ui.update { it.copy(speaking = speaking) }
+        // The "Sonu" listener lets go of the mic while ULTRON talks, so it never hears ULTRON's own voice.
+        if (speaking && _ui.value.wakeRunning) WakeBus.requestPause()
         if (!speaking) {
             if (listenAfterSpeech) {
-                listenAfterSpeech = false
+                listenAfterSpeech = false   // the mic button's own handshake takes the mic next (no resume here)
                 viewModelScope.launch { delay(200); if (!_ui.value.listening && WakeBus.appVisible) micTap() }
-            } else settleToIdle(2500)
+            } else {
+                if (_ui.value.wakeRunning && !_ui.value.listening) WakeBus.requestResume()
+                settleToIdle(2500)
+            }
         }
     }
 

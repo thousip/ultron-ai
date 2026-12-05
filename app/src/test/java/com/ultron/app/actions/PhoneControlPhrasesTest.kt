@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Phone-control phrases from the device test plan parse to structured commands (offline, no AI). */
-class PhoneControlRouterTest {
+class PhoneControlPhrasesTest {
     private fun p(s: String) = CommandRouter.parse(s)
 
     @Test fun navigation() {
