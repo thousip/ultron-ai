@@ -2,7 +2,7 @@
 
 A personal AI companion and Android launcher, built with Kotlin and Jetpack Compose.
 
-**Status:** v0.13 release candidate (build #43 or newer). Phone-control fix + agent layer (music, in-app search, maps, app memory, visible plans) on top of v0.12; built, unit-tested, lint-clean; **none of v0.13 is phone-tested yet**. Start with `docs/PHONE-CHECKLIST-v0.13.md` and `docs/RELEASE-NOTES-v0.13.md`.
+**Status:** v0.14 (SONU operator) in testing. It adds notification announcements ("read it", reply, clear), confirmed calls, YouTube "play the Nth result", multi-step plans with context, and an intent translator, on top of v0.13. Built, unit-tested, lint-clean; **none of v0.14 is phone-tested yet**. Start with `docs/PHONE-CHECKLIST-v0.14.md` and `docs/audits/SONU-AUTONOMOUS-IMPLEMENTATION-REPORT.md`.
 
 ## Vision (short)
 
@@ -31,6 +31,7 @@ A personal AI companion and Android launcher, built with Kotlin and Jetpack Comp
 | `docs/IMPLEMENTATION-PLAN.md` | Code structure as built, safety levels per feature |
 | `docs/animation.md` | Character animation engine |
 | `docs/M1-test.md` … `docs/M10-test.md` | Phone test checklist for each milestone |
+| `docs/PHONE-CHECKLIST-v0.14.md` | Phone checklist for v0.14 (SONU operator) |
 | `docs/PHONE-CHECKLIST-v0.13.md` | Phone checklist for v0.13 (phone control + agent layer) |
 | `docs/PHONE-CHECKLIST-v0.12.md` | Phone checklist for v0.12 (stabilization + 20 features) |
 | `docs/audits/ULTRON-20-FEATURE-ROADMAP.md` | The 20 features: phrases, status, honest limits |

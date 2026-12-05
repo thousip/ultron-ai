@@ -41,8 +41,11 @@ object Announcer {
     private val queue = ArrayDeque<NotifItem>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var worker: Job? = null
+    // Only the APPLICATION context is kept (lives as long as the process), so this is not an Activity leak.
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private var app: Context? = null
     private var done: CompletableDeferred<Unit>? = null
 

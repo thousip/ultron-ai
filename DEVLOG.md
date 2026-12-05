@@ -121,3 +121,10 @@ Recovery point: tag `build19-baseline` (384d42f). Every stage: code → local un
 
 - Tests: the pure-Kotlin router and rules tests run locally (95, 0 failures); CI runs the whole unit-test suite.
 - **Not done:** any phone test of v0.13. No GitHub Release is published until the checklist passes.
+
+## 2026-12-05: v0.14 SONU operator
+
+- Audit: the phone has build 44 installed. Root causes are in docs/audits/SONU-AUTONOMOUS-ROOT-CAUSE.md. The main one: unknown phrasings went to chat.
+- Built: notification announcer + follow-ups, confirmed calls (D22), YouTube result picking, TaskPlanner with context, safe retry, switch back, intent translator (D21), notification settings.
+- CI #45 green: both APKs `9a3fe9c9`, lint 0 errors. Local: 117 pure-Kotlin tests pass.
+- **Not done:** phone tests (docs/PHONE-CHECKLIST-v0.14.md). No GitHub Release.
