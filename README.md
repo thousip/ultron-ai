@@ -2,7 +2,7 @@
 
 A personal AI companion and Android launcher, built with Kotlin and Jetpack Compose.
 
-**Status:** v0.14 (SONU operator) in testing. It adds notification announcements ("read it", reply, clear), confirmed calls, YouTube "play the Nth result", multi-step plans with context, and an intent translator, on top of v0.13. Built, unit-tested, lint-clean; **none of v0.14 is phone-tested yet**. Start with `docs/PHONE-CHECKLIST-v0.14.md` and `docs/audits/SONU-AUTONOMOUS-IMPLEMENTATION-REPORT.md`.
+**Status:** v0.15 in testing: one checked app launcher (voice, taps, panels, plans) with Diagnostics → App launch, the new app category bar with folders, and agent status phases, on top of v0.14. Built, unit-tested, lint-clean; **NOT device-tested**. Start with `docs/PHONE-CHECKLIST-v0.15.md` and `docs/audits/SONU-APP-LAUNCH-AND-AUTONOMY-REPORT.md`.
 
 ## Vision (short)
 
@@ -31,6 +31,7 @@ A personal AI companion and Android launcher, built with Kotlin and Jetpack Comp
 | `docs/IMPLEMENTATION-PLAN.md` | Code structure as built, safety levels per feature |
 | `docs/animation.md` | Character animation engine |
 | `docs/M1-test.md` … `docs/M10-test.md` | Phone test checklist for each milestone |
+| `docs/PHONE-CHECKLIST-v0.15.md` | Phone checklist for v0.15 (launch repair + app library) |
 | `docs/PHONE-CHECKLIST-v0.14.md` | Phone checklist for v0.14 (SONU operator) |
 | `docs/PHONE-CHECKLIST-v0.13.md` | Phone checklist for v0.13 (phone control + agent layer) |
 | `docs/PHONE-CHECKLIST-v0.12.md` | Phone checklist for v0.12 (stabilization + 20 features) |

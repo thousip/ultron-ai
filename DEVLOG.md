@@ -128,3 +128,10 @@ Recovery point: tag `build19-baseline` (384d42f). Every stage: code → local un
 - Built: notification announcer + follow-ups, confirmed calls (D22), YouTube result picking, TaskPlanner with context, safe retry, switch back, intent translator (D21), notification settings.
 - CI #45 green: both APKs `9a3fe9c9`, lint 0 errors. Local: 117 pure-Kotlin tests pass.
 - **Not done:** phone tests (docs/PHONE-CHECKLIST-v0.14.md). No GitHub Release.
+
+## 2026-12-05: v0.15 launch repair + app library
+
+- Audit: the phone had build 47 installed; 143 launcher apps on the phone. Root cause and fixes: docs/audits/SONU-APP-LAUNCH-AND-AUTONOMY-REPORT.md.
+- One checked launcher for every path, Usage-events confirmation, "Tap to open" fallback, Diagnostics → App launch; matcher fixes; banking apps open on request.
+- App library: category bar, search, favourites, recent, folders (saved). Agent phase chip; Tasks panel shows plans.
+- CI #48 green (both APKs 9a3fe9c9, lint 0 errors). Local: 130 tests pass. **Not device-tested.**
