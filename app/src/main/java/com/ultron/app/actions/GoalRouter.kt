@@ -35,6 +35,10 @@ object GoalRouter {
             ?.let { return Command.MediaResume(app(it.groupValues[1].ifEmpty { it.groupValues[2] })) }
         if (t in setOf("చివరి పాట ప్లే చేయి", "ఆపిన పాట ప్లే చేయి", "మ్యూజిక్ కొనసాగించు")) return Command.MediaResume(null)
 
+        // ---- files: "open my files and find the latest PDF" → search your Files app for that type ----
+        Regex("^open (?:my |the )?(files|file manager|my files)(?: app)? (?:and |then |& )?(?:find|show|search for|look for|search)(?: me)? (?:the |my )?(?:latest|newest|recent|last)? ?(pdf|document|photo|video|download|apk|audio)s?$").find(t)
+            ?.let { return Command.AppSearch("files", it.groupValues[2]) }
+
         // ---- search inside an app ----
         Regex("^(?:open (?:up )?($SEARCH_APPS)(?: app)? (?:and|then|&) )(?:search|look|find)(?: for| up)? (.{2,100})$").find(t)
             ?.let { return search(it.groupValues[1], it.groupValues[2]) }

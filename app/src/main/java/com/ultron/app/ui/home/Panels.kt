@@ -48,7 +48,7 @@ fun panelLines(id: PanelId, ui: UiState, now: Long): List<String> {
             ui.usageAccess -> listOf("No apps used in the last 24 h", "${d.installedApps} apps installed")
             else -> listOf("${d.installedApps} apps installed", "Recent apps: tap to allow Usage access")
         }
-        PanelId.TASKS -> {
+        PanelId.TASKS -> if (ui.chainRunning && ui.plan.isNotEmpty()) ui.plan.take(4) else {
             val act = PanelRules.active(ui.tasks, now)
             val lines = act.take(3).map { PanelRules.taskLine(it, now) }.toMutableList()
             ui.nextAlarm?.let { lines += "Next alarm: $it" }
@@ -81,7 +81,8 @@ private fun panelDetail(id: PanelId, ui: UiState): String = when (id) {
 /** Full list shown in the panel detail: (text, package to open or null). */
 private fun panelItems(id: PanelId, ui: UiState, now: Long): List<Pair<String, String?>> = when (id) {
     PanelId.APPS -> ui.recentApps.map { it.first to it.second }
-    PanelId.TASKS -> PanelRules.active(ui.tasks, now).map { PanelRules.taskLine(it, now) to null } + listOfNotNull(ui.nextAlarm?.let { "Next alarm on this phone: $it" to null })
+    PanelId.TASKS -> listOfNotNull(ui.plan.takeIf { it.isNotEmpty() }?.let { ((if (ui.chainRunning) "Running plan:\n" else "Last plan:\n") + it.joinToString("\n")) to null }) +
+        PanelRules.active(ui.tasks, now).map { PanelRules.taskLine(it, now) to null } + listOfNotNull(ui.nextAlarm?.let { "Next alarm on this phone: $it" to null })
     PanelId.NOTIFICATIONS -> ui.notifs.take(15).map { "${it.app} · ${it.title}\n${it.text}" to (if (it.text == PanelRules.HIDDEN) null else it.pkg) }
     PanelId.PROGRESS -> panelLines(id, ui, now).map { it to null } + listOfNotNull(
         ui.lastAction?.let { (if (it.verified) "Last action (checked): " else "Last action (not checkable): ") + it.message to null },

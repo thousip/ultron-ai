@@ -143,11 +143,17 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))),
         )
 
-        TopBar(
-            ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, ui.screenReadAt > 0, Modifier.align(Alignment.TopCenter),
-            showStop = ui.listening || ui.speaking || ui.chainRunning || ui.wakeRunning || ui.handsFree || ui.phoneControl || ui.cloudBusy,
-            onStop = { vm.emergencyStop() },
-        )
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            TopBar(
+                ui.state.label, ui.onlineSpeech, ui.cloudAi, ui.wakeRunning, ui.screenReadAt > 0, Modifier,
+                showStop = ui.listening || ui.speaking || ui.chainRunning || ui.wakeRunning || ui.handsFree || ui.phoneControl || ui.cloudBusy,
+                onStop = { vm.emergencyStop() },
+            )
+            // Second bar: the app library by category (real installed apps; every chip and icon works).
+            val libApps = remember(ui.allApps) { ui.allApps.map { com.ultron.app.apps.AppLibraryRules.App(it.first, it.second) } }
+            CategoryBar(com.ultron.app.apps.AppLibraryRules.bar(libApps, ui.library), ui.libraryCategory, onOpen = { vm.openLibrary(it) })
+            PhaseChip(ui.phase, ui.listening, ui.permissionRequest != null, ui.lang == com.ultron.app.core.VoiceLang.TELUGU, Modifier.padding(top = 2.dp))
+        }
 
         AnimatedVisibility(
             visible = ui.panelsVisible, modifier = Modifier.align(Alignment.CenterStart),
@@ -168,7 +174,7 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 panelsOpen = ui.panelsVisible, listening = ui.listening, muted = ui.muted, langShort = ui.lang.short,
                 onPanels = { vm.togglePanels() }, onChat = { vm.openChat(true) }, onMic = { onMic() },
                 onMute = { vm.toggleMute() }, onLang = { vm.toggleLang() }, onSettings = { vm.openSettings(true) },
-                onApps = if (ui.launcherMode) ({ vm.openDrawer(true) }) else null,
+                onApps = { vm.openDrawer(true) },
             )
         }
 
@@ -220,8 +226,16 @@ fun HomeScreen(vm: UltronViewModel = viewModel()) {
                 vm = vm,
             )
         }
-        if (ui.drawerOpen) {
-            AppDrawer(ui.allApps, onOpen = { vm.openFromDrawer(it) }, onClose = { vm.openDrawer(false) })
+        if (ui.drawerOpen && ui.libraryCategory != null) {
+            val libApps = remember(ui.allApps) { ui.allApps.map { com.ultron.app.apps.AppLibraryRules.App(it.first, it.second) } }
+            AppLibraryScreen(
+                category = ui.libraryCategory!!, apps = libApps, state = ui.library,
+                onCategory = { vm.openLibrary(it) }, onOpen = { vm.openFromDrawer(it) },
+                onToggleFavourite = { vm.toggleFavourite(it) }, onMove = { p, c -> vm.moveApp(p, c) }, onResetCategory = { vm.resetAppCategory(it) },
+                onCreateFolder = { vm.createFolder(it) }, onDeleteFolder = { vm.deleteFolder(it) },
+                onAddToFolder = { f, p -> vm.addToFolder(f, p) }, onRemoveFromFolder = { f, p -> vm.removeFromFolder(f, p) },
+                onClose = { vm.openLibrary(null) },
+            )
         }
         if (memoryOpen) {
             MemoryScreen(

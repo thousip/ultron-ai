@@ -40,7 +40,8 @@ object LaunchRules {
     /** Spoken result. Never says "opened" without evidence. */
     fun message(v: Verdict, label: String, te: Boolean): ActionResult = when (v) {
         Verdict.CONFIRMED -> ActionResult(true, true, if (te) "$label తెరిచాను." else "Opened $label.")
-        Verdict.LIKELY -> ActionResult(true, true, if (te) "$label తెరిచాను." else "Opened $label.")
+        // ULTRON was covered, but nothing confirmed WHICH app came up (a ColorOS "allow?" prompt also covers it).
+        Verdict.LIKELY -> ActionResult(true, false, if (te) "$label తెరుస్తున్నాను." else "Opening $label.")
         Verdict.BLOCKED -> ActionResult(false, false, if (te)
             "$label తెరవమని Android ని అడిగాను, కానీ అది తెరుచుకోలేదు. ఫోన్ అడిగితే \"Allow\" నొక్కు, లేదా ULTRON యాప్ ఇన్ఫోలో యాప్ లాంచ్ అనుమతులు చూడు."
         else "I asked Android to open $label, but it didn't open: ULTRON is still on screen. If your phone showed an \"allow\" prompt, " +

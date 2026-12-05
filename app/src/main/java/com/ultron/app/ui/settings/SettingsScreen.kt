@@ -358,6 +358,16 @@ fun SettingsScreen(
         Section("Diagnostics")
         Info("Kept in memory only (cleared when ULTRON closes), never saved or sent. Keys, numbers and emails are removed. " +
             "The wake model can only \"hear\" its few wake sounds or [unk], so no conversation is recorded here.")
+        Text("App launch (last 15)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Info("Every app ULTRON tried to open: what you said, which app it matched, and what Android really did. " +
+            "\"LIKELY\" = ULTRON was covered but couldn't see which app came up; allow Usage access (Apps panel) or the screen reader to confirm.")
+        if (ui.launchDiag.isEmpty()) Info("— (open an app by voice or from the app bar, then tap Refresh)")
+        ui.launchDiag.forEach { r ->
+            Text(timeFmt.format(java.util.Date(r.time)) + "  " + (r.label ?: r.recognised) + " → " + r.result,
+                color = if (r.result == "CONFIRMED") Color(0xFF7CFF9B) else if (r.result == "LIKELY") Color.White else Color(0xFFFF6B6B),
+                fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+            com.ultron.app.diag.LaunchDiag.lines(r).forEach { Info("   $it") }
+        }
         com.ultron.app.diag.DiagLog.Cat.entries.forEach { c ->
             val list = ui.diag[c].orEmpty()
             Text("${c.label} (last ${c.max})", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))

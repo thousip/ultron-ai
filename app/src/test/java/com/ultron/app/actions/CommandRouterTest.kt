@@ -77,8 +77,9 @@ class CommandRouterTest {
     }
 
     @Test fun financeAndSecretsAreBlocked() {
-        listOf("open phonepe", "pay 500 to ravi", "send money to amma", "read my otp", "what is my password",
-            "open google pay", "తెలుగు బ్యాంక్ ఓపెన్", "my upi pin").forEach {
+        // Since 2026-12-05 opening a banking app you name is allowed ("open phonepe"); money actions and secrets are not.
+        listOf("open phonepe", "open google pay").forEach { assertEquals(SafetyGate.Level.SAFE, SafetyGate.level(p(it)!!)) }
+        listOf("pay 500 to ravi", "send money to amma", "read my otp", "what is my password", "open phonepe and pay 500 to ravi", "my upi pin").forEach {
             val c = p(it)
             assertTrue("$it -> $c", c is Command.Blocked || (c != null && SafetyGate.level(c) == SafetyGate.Level.BLOCKED))
         }

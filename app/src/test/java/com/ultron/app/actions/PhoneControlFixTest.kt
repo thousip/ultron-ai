@@ -108,7 +108,8 @@ class PhoneControlFixTest {
         for (v in LaunchRules.Verdict.entries) {
             val r = LaunchRules.message(v, "YouTube", false)
             val saysOpened = r.message.startsWith("Opened")
-            assertEquals(v.name, LaunchRules.settled(v), saysOpened)
+            // Only CONFIRMED (the app was seen in front) says "Opened"; LIKELY says "Opening" and is not marked verified.
+            assertEquals(v.name, v == LaunchRules.Verdict.CONFIRMED, saysOpened)
             if (v == LaunchRules.Verdict.BLOCKED) assertFalse(r.success)
             if (v == LaunchRules.Verdict.UNKNOWN) assertFalse(r.verified)
         }
@@ -144,8 +145,10 @@ class PhoneControlFixTest {
         assertTrue(Confirm.describe(Command.Tap("delete"), null, false) { h, m -> "$h:$m" }.first.contains("delete"))
     }
 
-    @Test fun bankingAppsStayBlocked() {
-        assertEquals(SafetyGate.Level.BLOCKED, SafetyGate.level(p("open phonepe")!!))
+    @Test fun bankingAppsOpenOnlyOnRequest() {
+        // Opening is your choice; acting inside (pay, read OTPs) stays blocked.
+        assertEquals(SafetyGate.Level.SAFE, SafetyGate.level(p("open phonepe")!!))
+        assertEquals(SafetyGate.Level.BLOCKED, SafetyGate.level(p("pay 500 to ravi")!!))
     }
 
     // ---------- package visibility (Android 11+) ----------

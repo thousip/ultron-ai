@@ -117,6 +117,10 @@ class Prefs(context: Context) {
     var callPermAsked: Boolean
         get() = p.getBoolean("call_perm_asked", false)
         set(v) = p.edit().putBoolean("call_perm_asked", v).apply()
+    /** App library: favourites, your category choices, folders, recently opened (AppLibraryRules.encode). */
+    var appLibrary: String
+        get() = p.getString("app_library", "") ?: ""
+        set(v) = p.edit().putString("app_library", v).apply()
     var musicApp: String
         get() = p.getString("music_app", "") ?: ""
         set(v) = p.edit().putString("music_app", v).apply()

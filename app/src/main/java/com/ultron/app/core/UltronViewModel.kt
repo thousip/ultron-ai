@@ -139,6 +139,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private var agentLoop: Job? = null
 
     init {
+        actions.onLaunched = { pkg -> viewModelScope.launch { saveLibrary(com.ultron.app.apps.AppLibraryRules.opened(_ui.value.library, pkg)) } }
+        loadApps()
         // Feature 20: agents that were running when ULTRON was last closed start again (fresh run counts).
         prefs.agentKeys.mapNotNull { k -> com.ultron.app.agents.AgentScheduler.CATALOGUE.firstOrNull { it.key == k } }
             .forEach { agents.start(it, System.currentTimeMillis() + 60_000) }
@@ -329,12 +331,15 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
         moodJob?.cancel()
         _ui.update { it.copy(state = CharacterState.THINKING, cue = AnimCue(it.cue.seq + 1, null, question)) }
+        com.ultron.app.diag.LaunchDiag.command(text)
+        setPhase(com.ultron.app.actions.AgentPhase.UNDERSTANDING)
         val cmd = CommandRouter.parse(text)
         viewModelScope.launch {
             if (cmd != null) {
                 delay(250)
                 dispatch(cmd, userTe, question, lastAnswer)
             } else if (!translateIntent(text, userTe, question, lastAnswer, turn)) {
+                setPhase(com.ultron.app.actions.AgentPhase.IDLE)
                 converse(text, userTe, question, turn)
             }
         }
@@ -651,8 +656,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshDiag() = _ui.update { it.copy(diag = DiagLog.Cat.entries.associateWith { c -> DiagLog.entries(c) }) }
-    fun clearDiag() { DiagLog.clear(); refreshDiag() }
+    fun refreshDiag() = _ui.update { it.copy(diag = DiagLog.Cat.entries.associateWith { c -> DiagLog.entries(c) }, launchDiag = com.ultron.app.diag.LaunchDiag.all()) }
+    fun clearDiag() { DiagLog.clear(); com.ultron.app.diag.LaunchDiag.clear(); refreshDiag() }
 
     // ---------- M5 wake word ----------
     private fun hasMic() = getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
@@ -805,10 +810,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { withContext(Dispatchers.IO) { taskStore.add(t) }; refreshPanels() }
     }
 
-    fun openAppFromPanel(pkg: String) {
-        if (com.ultron.app.actions.SafetyGate.isFinancePackage(pkg)) return showMessage("Banking and payment apps are blocked.")
-        if (!panels.openNotification(pkg)) showMessage("Couldn't open that app.")
-    }
+    fun openAppFromPanel(pkg: String) = launchFromTap(pkg, "panel")
     /**
      * Phone-control setup status, read from Android (nothing is requested here). Only permissions ULTRON really uses are
      * listed; camera and location are shown as "not needed" because ULTRON uses your camera app and never reads location.
@@ -862,17 +864,66 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     fun openBatterySettings() { if (!launcher.openBatterySettings()) showMessage("Couldn't open battery settings.") }
     fun clearCrashLog() { CrashLog.clear(getApplication()); _ui.update { it.copy(lastCrash = null) } }
 
-    fun openDrawer(open: Boolean) {
-        _ui.update { it.copy(drawerOpen = open) }
-        if (open) viewModelScope.launch {
-            val apps = withContext(Dispatchers.IO) { actions.launcherApps() }.filter { it.second != getApplication<Application>().packageName }
-            _ui.update { it.copy(allApps = apps) }
+    fun openDrawer(open: Boolean) = openLibrary(if (open) com.ultron.app.apps.AppLibraryRules.ALL else null)
+
+    // ---------- App library: category bar, folders, favourites (saved on the phone) ----------
+    /** Reads the installed launcher apps from Android (the same list voice commands use). */
+    fun loadApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) { try { actions.launcherApps() } catch (_: Exception) { emptyList() } }
+                .filter { it.second != getApplication<Application>().packageName }
+            val lib = com.ultron.app.apps.AppLibraryRules.prune(com.ultron.app.apps.AppLibraryRules.decode(prefs.appLibrary), apps.map { it.second }.toSet())
+            _ui.update { it.copy(allApps = apps, library = lib) }
         }
     }
 
-    /** You tapped an app in the drawer yourself, so it opens (including banking apps: that's your own choice). */
-    fun openFromDrawer(pkg: String) {
-        if (launcher.openApp(pkg)) _ui.update { it.copy(drawerOpen = false) } else showMessage("Couldn't open that app.")
+    fun openLibrary(category: String?) {
+        _ui.update { it.copy(libraryCategory = category, drawerOpen = category != null) }
+        if (category != null) loadApps()
+    }
+
+    private fun saveLibrary(s: com.ultron.app.apps.AppLibraryRules.State) {
+        prefs.appLibrary = com.ultron.app.apps.AppLibraryRules.encode(s)
+        _ui.update { it.copy(library = s) }
+    }
+
+    /**
+     * You tapped an app (library, drawer, panels): opened through the same checked launcher as voice commands, so a
+     * blocked launch is reported (and a "Tap to open" notification offered) instead of silently doing nothing.
+     * Banking apps open too: that's your own choice; SONU never reads or acts inside them.
+     */
+    fun launchFromTap(pkg: String, source: String) {
+        val label = _ui.value.allApps.firstOrNull { it.second == pkg }?.first
+            ?: try { getApplication<Application>().packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } } catch (_: Exception) { pkg }
+        val te = _ui.value.lang == VoiceLang.TELUGU
+        viewModelScope.launch {
+            setPhase(com.ultron.app.actions.AgentPhase.OPENING_APP)
+            val r = actions.launchApp(label, pkg, te, source)
+            setPhase(if (r.success) com.ultron.app.actions.AgentPhase.DONE else com.ultron.app.actions.AgentPhase.FAILED)
+            _ui.update { it.copy(lastAction = r) }
+            if (!r.success || !r.verified) showMessage(r.message)
+        }
+    }
+
+    fun openFromDrawer(pkg: String) = launchFromTap(pkg, "app library")
+    fun toggleFavourite(pkg: String) = saveLibrary(com.ultron.app.apps.AppLibraryRules.toggleFavourite(_ui.value.library, pkg))
+    fun moveApp(pkg: String, category: String) = saveLibrary(com.ultron.app.apps.AppLibraryRules.moveTo(_ui.value.library, pkg, category))
+    fun resetAppCategory(pkg: String) = saveLibrary(com.ultron.app.apps.AppLibraryRules.resetCategory(_ui.value.library, pkg))
+    fun createFolder(name: String): Boolean {
+        val s = com.ultron.app.apps.AppLibraryRules.createFolder(_ui.value.library, name)
+            ?: return false.also { showMessage("Use a new, short folder name (not a built-in category). Up to 20 folders.") }
+        saveLibrary(s); return true
+    }
+    fun deleteFolder(name: String) { saveLibrary(com.ultron.app.apps.AppLibraryRules.deleteFolder(_ui.value.library, name)); if (_ui.value.libraryCategory == name) openLibrary(com.ultron.app.apps.AppLibraryRules.ALL) }
+    fun addToFolder(folder: String, pkg: String) = saveLibrary(com.ultron.app.apps.AppLibraryRules.addToFolder(_ui.value.library, folder, pkg))
+    fun removeFromFolder(folder: String, pkg: String) = saveLibrary(com.ultron.app.apps.AppLibraryRules.removeFromFolder(_ui.value.library, folder, pkg))
+
+    // ---------- agent phase (Mission 5) ----------
+    private var phaseJob: Job? = null
+    private fun setPhase(p: com.ultron.app.actions.AgentPhase) {
+        phaseJob?.cancel()
+        _ui.update { it.copy(phase = p) }
+        if (p.terminal) phaseJob = viewModelScope.launch { delay(4000); _ui.update { it.copy(phase = com.ultron.app.actions.AgentPhase.IDLE) } }
     }
 
     // ---------- M3 phone actions ----------
@@ -923,7 +974,9 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun execute(cmd: Command, te: Boolean, lastAnswer: String?, contact: Contact?, question: Boolean = false) {
         if (cmd is Command.Chain) { runChain(cmd, te, lastAnswer); return }
         _ui.update { it.copy(state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1), progress = Confirm.working(cmd)) }
+        setPhase(com.ultron.app.actions.AgentPhase.forCommand(cmd))
         val r = actions.run(cmd, te, lastAnswer, contact)
+        setPhase(if (r.success) com.ultron.app.actions.AgentPhase.DONE else com.ultron.app.actions.AgentPhase.FAILED)
         _ui.update { it.copy(progress = null, lastAction = r) }
         if (r.success) recordTask(cmd, r)
         refreshMemories()
@@ -937,7 +990,10 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private fun runChain(chain: Command.Chain, te: Boolean, lastAnswer: String?) {
         chainJob?.cancel()
         chainJob = viewModelScope.launch {
-            _ui.update { it.copy(chainRunning = true, state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1)) }
+            _ui.update { it.copy(chainRunning = true, state = CharacterState.WORKING, cue = AnimCue(it.cue.seq + 1), plan = com.ultron.app.actions.PlanRules.lines(chain.steps, 0)) }
+            setPhase(com.ultron.app.actions.AgentPhase.PLANNING)
+            actions.planRunning = true
+            delay(400)
             val n = chain.steps.size
             var done = 0
             var failure: String? = null
@@ -945,10 +1001,12 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             for ((i, step) in chain.steps.withIndex()) {
                 _ui.update { it.copy(progress = "Step ${i + 1} of $n: ${Confirm.working(step)}", plan = com.ultron.app.actions.PlanRules.lines(chain.steps, i)) }
                 DiagLog.add(DiagLog.Cat.SYSTEM, "Chain step ${i + 1}/$n: ${step.javaClass.simpleName}")
+                setPhase(com.ultron.app.actions.AgentPhase.forCommand(step))
                 var r = actions.run(step, te, lastAnswer, null)
                 // Recover once, only for steps that are safe to repeat (opening, navigating, searching, media keys).
                 if (!r.success && com.ultron.app.actions.PlanRules.retryable(step)) {
                     DiagLog.add(DiagLog.Cat.SYSTEM, "Chain step ${i + 1}: retrying once")
+                    setPhase(com.ultron.app.actions.AgentPhase.RECOVERING)
                     delay(900)
                     r = actions.run(step, te, lastAnswer, null)
                 }
@@ -960,6 +1018,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                 if (step is Command.OpenApp || step is Command.OpenSettings || step is Command.PreviousApp) waitForForegroundChange()
                 else delay(700)
             }
+            actions.planRunning = false
+            setPhase(if (failure == null) com.ultron.app.actions.AgentPhase.DONE else com.ultron.app.actions.AgentPhase.FAILED)
             _ui.update { it.copy(chainRunning = false, progress = null, plan = if (failure == null) com.ultron.app.actions.PlanRules.lines(chain.steps, n) else it.plan) }
             DiagLog.add(DiagLog.Cat.SYSTEM, "Chain finished: $done of $n steps" + (failure?.let { " (stopped)" } ?: ""))
             if (failure == null) respond((if (te) "$n పనులూ చేశాను." else "Done: all $n steps.") + (lastAnswerText?.let { " $it" } ?: ""), te, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
@@ -1253,6 +1313,8 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         // A Gemini answer still on its way belongs to an older turn now, so it is dropped instead of spoken.
         if (_ui.value.cloudBusy) { turnSeq++; busyTurn = -1L; DiagLog.add(DiagLog.Cat.CLOUD, "Stop: pending answer cancelled") }
         chainJob?.cancel(); chainJob = null
+        actions.planRunning = false
+        setPhase(com.ultron.app.actions.AgentPhase.CANCELLED)
         buildWatch?.cancel(); buildWatch = null
         if (agents.cancelAll(System.currentTimeMillis()) > 0) { saveAgents(); DiagLog.add(DiagLog.Cat.SYSTEM, "Stop: agents cancelled") }
         speechOut.stop()

@@ -34,6 +34,22 @@ object AppMatcher {
 
     private fun clean(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), "")
 
+    /** What people say vs the label phones show ("google play store" → "Play Store", "youtube music" → "YT Music"). */
+    private val SPOKEN = mapOf(
+        "google play store" to "play store", "google play" to "play store", "playstore" to "play store", "play store app" to "play store",
+        "youtube music" to "yt music", "you tube music" to "yt music", "youtube studio" to "yt studio",
+        "whatsapp business" to "wa business", "what's app" to "whatsapp", "whats app" to "whatsapp", "what app" to "whatsapp",
+        "chat gpt" to "chatgpt", "g mail" to "gmail", "google chrome" to "chrome", "google photos" to "photos", "google drive" to "drive",
+        "file manager" to "file manager", "my files" to "files", "google files" to "files", "files by google" to "files",
+        "insta" to "instagram", "fb" to "facebook", "yt" to "youtube",
+    )
+
+    /** Spoken name → the label to look for (Telugu names translated first). */
+    fun canonical(name: String): String = english(name).trim().lowercase().let { SPOKEN[it] ?: it }
+
+    /** Package words ("com.google.android.apps.youtube.music" → youtube, music), for apps whose label is shortened. */
+    private fun pkgWords(pkg: String) = pkg.lowercase().split('.', '_').filter { it.length >= 3 && it !in setOf("com", "android", "apps", "app", "google", "mobile", "org", "net") }
+
     /** English version of a Telugu app name, if known. */
     fun english(name: String): String = TELUGU_NAMES[name.trim()] ?: name
 
@@ -41,14 +57,23 @@ object AppMatcher {
     fun coreRole(name: String): String? = CORE_ROLES[english(name).trim().lowercase()]
 
     /** How well an app label matches what you said (0 = not at all). */
-    fun score(query: String, label: String): Int {
-        val q = clean(english(query))
+    /** Best of what you said and its usual label form ("youtube music" matches both "YouTube Music" and "YT Music"). */
+    fun score(query: String, label: String, pkg: String = ""): Int =
+        maxOf(scoreOne(english(query).trim().lowercase(), label, pkg), scoreOne(canonical(query), label, pkg))
+
+    private fun scoreOne(spoken: String, label: String, pkg: String): Int {
+        val q = clean(spoken)
         val l = clean(label)
         if (q.isEmpty() || l.isEmpty()) return 0
+        val words = spoken.split(Regex("\\s+")).map { clean(it) }.filter { it.length >= 3 }
         return when {
             l == q -> 100
             l.startsWith(q) -> 80
+            // "google play store" said, label "Play Store": the label is inside what you said.
+            l.length >= 4 && q.contains(l) -> 70
             q.length >= 3 && l.contains(q) -> 60
+            // Shortened labels: every word you said is in the package name ("youtube music" → com.google…youtube.music).
+            words.size >= 2 && pkg.isNotEmpty() && words.all { w -> pkgWords(pkg).any { it == w } } -> 55
             q.length >= 4 && distance(l, q) <= (if (q.length >= 7) 2 else 1) -> 50
             else -> 0
         }
@@ -68,7 +93,7 @@ object AppMatcher {
      * equally well (e.g. "you" → YouTube, YouTube Music), it returns [Resolution.Ambiguous] so ULTRON asks.
      */
     fun resolve(query: String, apps: List<Pair<String, String>>): Resolution {
-        val scored = apps.distinctBy { it.second }.map { it to score(query, it.first) }.filter { it.second > 0 }
+        val scored = apps.distinctBy { it.second }.map { it to score(query, it.first, it.second) }.filter { it.second > 0 }
         if (scored.isEmpty()) return Resolution.None
         val top = scored.maxOf { it.second }
         val best = scored.filter { it.second == top }.map { it.first }

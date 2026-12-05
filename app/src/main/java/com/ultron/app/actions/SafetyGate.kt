@@ -9,7 +9,8 @@ object SafetyGate {
 
     fun level(c: Command): Level = when (c) {
         is Command.Blocked -> Level.BLOCKED
-        is Command.OpenApp -> if (isFinanceName(c.name)) Level.BLOCKED else Level.SAFE
+        // Opening a banking/payment app you asked for is your choice (2026-12-05). SONU never reads, taps or types inside it.
+        is Command.OpenApp -> if (!isAppOpenOnly(c.name)) Level.BLOCKED else Level.SAFE
         is Command.Alarm, is Command.Call, is Command.Message, is Command.Forget, Command.ForgetAll -> Level.CONFIRM
         is Command.Remember -> if (isSensitiveText(c.text) || isBlockedRequest(c.text)) Level.BLOCKED else Level.SAFE
         is Command.Search -> if (isSensitiveText(c.query)) Level.BLOCKED else Level.SAFE
@@ -66,6 +67,17 @@ object SafetyGate {
     }
 
     fun isFinanceName(name: String) = hasWord(name, FINANCE_WORDS)
+
+    /**
+     * True when [name] is just an app name to open, not a money action or a secret: "phonepe", "google pay", "kotak" are fine;
+     * "pay 500 to ravi", "my upi pin", "bank balance" are not.
+     */
+    fun isAppOpenOnly(name: String): Boolean {
+        val n = name.lowercase().trim()
+        if (n.isEmpty() || n.length > 40 || Regex("\\d").containsMatchIn(n)) return !hasWord(n, FINANCE_WORDS + SECRET_WORDS)
+        if (hasWord(n, SECRET_WORDS) || MONEY_MOVE.containsMatchIn(n)) return false
+        return !Regex("\\b(?:send|transfer|balance|statement|account number|money to|pay to|pay my|pay the|pay bill|recharge|check balance)\\b").containsMatchIn(n)
+    }
 
     fun isFinancePackage(pkg: String) = pkg in FINANCE_PACKAGES ||
         Regex("(bank|upi|wallet|\\.pay(ments?)?$|paisa|netbanking)").containsMatchIn(pkg.lowercase())

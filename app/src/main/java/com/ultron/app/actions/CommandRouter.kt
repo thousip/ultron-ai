@@ -50,6 +50,8 @@ object CommandRouter {
         // D11: money RECORDS are parsed before the payment block ("spent 200 on food"); "pay 200 to Ravi" never matches here.
         LifeRouter.finance(t)?.let { return it }
         SecretaryRouter.secretary(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
+        // "open PhonePe" opens the app you chose (nothing is read or done inside it); "pay 500 to Ravi" stays blocked.
+        (openApp(t) as? Command.OpenApp)?.takeIf { SafetyGate.isFinanceName(it.name) && SafetyGate.isAppOpenOnly(it.name) }?.let { return it }
         if (SafetyGate.isBlockedRequest(t) && looksLikeRequest(t)) return Command.Blocked("payments, banking, OTPs and passwords")
 
         LifeRouter.calls(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
@@ -277,7 +279,7 @@ object CommandRouter {
     private val APP_TAIL = Regex("(?:\\s+(?:app|application|for me|now|right now|quickly|real quick|please|pls|ya|yaar))+$")
 
     /** The app name inside "open … app for me", or null if nothing is left. */
-    fun appName(raw: String): String? = (" " + raw.trim()).replace(APP_TAIL, "").trim().removePrefix("the ").removePrefix("my ").trim().takeIf { it.isNotEmpty() }
+    fun appName(raw: String): String? = (" " + raw.trim().replace(Regex("^(?:what'?s|what) app\\b"), "whatsapp")).replace(APP_TAIL, "").trim().removePrefix("the ").removePrefix("my ").trim().takeIf { it.isNotEmpty() }
 
     private val OPEN_VERBS = "open|launch|start|run|go to|switch to|bring up|pull up|fire up|load"
     private val TE_OPEN_PREFIX = listOf("ఓపెన్ చేయి", "ఓపెన్", "తెరువు", "తెరవండి")

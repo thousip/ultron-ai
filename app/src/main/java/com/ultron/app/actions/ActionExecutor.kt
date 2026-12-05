@@ -85,18 +85,43 @@ class ActionExecutor(private val ctx: Context) {
      * Starts [intent] and waits (up to ~2.5 s) for evidence that it opened. [targetPkg] null = any app other than ULTRON.
      * Returns null if Android refused outright (no app / security), else the [LaunchRules.Verdict].
      */
+    /** Details of the last [launchChecked] call, for Diagnostics → App launch. */
+    private data class LaunchCheck(val wasVisible: Boolean, val accessibility: Boolean, val accepted: Boolean, val observed: String?)
+    private var lastCheck: LaunchCheck? = null
+
+    /** The app that came to the front since [since], from Android's usage events (needs Usage access; null otherwise). */
+    private fun usageFront(since: Long): String? = try {
+        val usm = ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
+        val ev = usm.queryEvents(since - 300, System.currentTimeMillis() + 1000)
+        val e = android.app.usage.UsageEvents.Event()
+        var last: String? = null
+        while (ev.hasNextEvent()) {
+            ev.getNextEvent(e)
+            @Suppress("DEPRECATION")
+            if (e.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) last = e.packageName
+        }
+        last
+    } catch (_: Exception) { null }
+
     private suspend fun launchChecked(intent: Intent, targetPkg: String?): LaunchRules.Verdict? {
         val wasVisible = com.ultron.app.core.AppForeground.visible
+        val a11y = ScreenReaderService.instance != null
         val coveredBefore = com.ultron.app.core.AppForeground.coveredCount
-        if (!start(intent)) return null
+        val t0 = System.currentTimeMillis()
+        if (!start(intent)) { lastCheck = LaunchCheck(wasVisible, a11y, false, null); return null }
         var v = LaunchRules.Verdict.UNKNOWN
+        var observed: String? = null
         val until = System.currentTimeMillis() + 2500
         while (System.currentTimeMillis() < until) {
             delay(150)
             val covered = com.ultron.app.core.AppForeground.coveredCount != coveredBefore
-            v = LaunchRules.verdict(wasVisible, covered, frontPackage(), targetPkg, ctx.packageName)
-            if (LaunchRules.settled(v)) break
+            // Evidence of WHICH app is in front: the Accessibility service, else Android's usage events (Usage access).
+            observed = frontPackage() ?: usageFront(t0)?.takeIf { it != ctx.packageName || !covered }
+            v = LaunchRules.verdict(wasVisible, covered, observed, targetPkg, ctx.packageName)
+            if (v == LaunchRules.Verdict.CONFIRMED) break
+            if (v == LaunchRules.Verdict.LIKELY && System.currentTimeMillis() - t0 > 1500) break   // give usage events a moment to arrive
         }
+        lastCheck = LaunchCheck(wasVisible, a11y, true, observed)
         phoneLog("launch ${targetPkg ?: intent.action ?: "intent"}: $v (ULTRON was ${if (wasVisible) "in front" else "in background"}, " +
             "accessibility ${if (ScreenReaderService.instance != null) "connected" else "not connected"})")
         return v
@@ -171,8 +196,16 @@ class ActionExecutor(private val ctx: Context) {
         // An app with exactly that name wins; otherwise core words ("phone", "camera", "messages") use their Android role,
         // so a near-name like "Phone Clone" is never opened by mistake.
         if (!(res is AppMatcher.Resolution.Found && res.exact)) openByRole(name, te)?.let { return it }
+        fun note(result: String, reason: String) = com.ultron.app.diag.LaunchDiag.add(com.ultron.app.diag.LaunchDiag.Record(
+            System.currentTimeMillis(), if (planRunning) "plan" else "voice/text", com.ultron.app.diag.LaunchDiag.lastCommand, name, null, null,
+            false, com.ultron.app.core.AppForeground.visible, ScreenReaderService.instance != null, false, null, result, reason))
+        when (res) {
+            is AppMatcher.Resolution.Ambiguous -> note("AMBIGUOUS", "several apps match: " + res.options.joinToString(", ") { it.first })
+            AppMatcher.Resolution.None -> note("NOT_FOUND", "no app among ${apps.size} launcher apps matches")
+            else -> {}
+        }
         return when (res) {
-            is AppMatcher.Resolution.Found -> openPackage(res.label, res.pkg, te)
+            is AppMatcher.Resolution.Found -> openPackage(res.label, res.pkg, te, name)
             is AppMatcher.Resolution.Ambiguous -> fail(s(te,
                 "I found more than one app for \"$name\": ${res.options.joinToString(", ") { it.first }}. Say \"open\" and the full name.",
                 "\"$name\" కి చాలా యాప్‌లు ఉన్నాయి: ${res.options.joinToString(", ") { it.first }}. పూర్తి పేరు చెప్పు."))
@@ -183,28 +216,95 @@ class ActionExecutor(private val ctx: Context) {
         }
     }
 
-    /** Opens one installed app by package, with honest reporting. */
-    private suspend fun openPackage(label: String, pkg: String, te: Boolean): ActionResult {
-        if (SafetyGate.isFinancePackage(pkg) || SafetyGate.isFinanceName(label)) return fail(blockedMessage(te))
+    /**
+     * THE one way ULTRON opens an app: voice/text, the app library, panels and plans all come here.
+     * Launches from the visible screen, checks the result with evidence, records Diagnostics → App launch, and if Android
+     * blocked it in the background, puts up a "Tap to open" notification (your tap is allowed to open it).
+     * Banking apps open only because you chose them; SONU never reads, taps or types inside them.
+     */
+    suspend fun launchApp(label: String, pkg: String, te: Boolean, source: String, recognised: String = label): ActionResult {
+        fun record(result: String, reason: String, intentFound: Boolean, c: LaunchCheck?) = com.ultron.app.diag.LaunchDiag.add(com.ultron.app.diag.LaunchDiag.Record(
+            System.currentTimeMillis(), source, if (source == "voice/text" || source == "plan") com.ultron.app.diag.LaunchDiag.lastCommand else "",
+            recognised, label, pkg, intentFound, c?.wasVisible ?: com.ultron.app.core.AppForeground.visible,
+            c?.accessibility ?: (ScreenReaderService.instance != null), c?.accepted ?: false, c?.observed, result, reason))
         if (pkg == ctx.packageName) return ok(s(te, "I'm already open!", "నేను ఇప్పటికే తెరిచే ఉన్నాను!"))
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: launcherIntentFor(pkg)
-            ?: return fail(s(te, "$label is installed but has no screen Android lets me open directly.", "$label ని నేరుగా తెరవలేను."))
+        if (intent == null) {
+            record("NO_INTENT", "the app has no launcher screen", false, null)
+            return fail(s(te, "$label is installed but has no screen Android lets me open directly.", "$label ని నేరుగా తెరవలేను."))
+        }
+        lastCheck = null
         val v = launchChecked(intent, pkg)
-            ?: return fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు."))
+        if (v == null) {
+            record("REFUSED", "Android refused the start (see Diagnostics → Phone control)", true, lastCheck)
+            return fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు.") + tapToOpen(label, pkg, intent, te))
+        }
+        val reason = when (v) {
+            LaunchRules.Verdict.CONFIRMED -> "seen in front"
+            LaunchRules.Verdict.LIKELY -> "ULTRON was covered; which app came up wasn't confirmed (allow Usage access or the screen reader to confirm)"
+            LaunchRules.Verdict.BLOCKED -> "ULTRON stayed in front: Android/ColorOS blocked it or showed a prompt"
+            LaunchRules.Verdict.UNKNOWN -> "ULTRON was in the background and nothing could confirm it"
+        }
+        record(v.name, reason, true, lastCheck)
         if (v == LaunchRules.Verdict.CONFIRMED || v == LaunchRules.Verdict.LIKELY) rememberLaunch(pkg, label)
-        return LaunchRules.message(v, label, te)
+        val r = LaunchRules.message(v, label, te)
+        return if (v == LaunchRules.Verdict.BLOCKED || v == LaunchRules.Verdict.UNKNOWN) r.copy(message = r.message + tapToOpen(label, pkg, intent, te)) else r
     }
 
+    /**
+     * Android allows an app to be opened when YOU tap a notification. When a launch was blocked or couldn't be confirmed
+     * in the background, ULTRON posts "Tap to open X" (removed after 2 minutes). Returns the sentence to add, or "".
+     */
+    private fun tapToOpen(label: String, pkg: String, intent: Intent, te: Boolean): String {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return ""
+        return try {
+            val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+            nm.createNotificationChannel(android.app.NotificationChannel("launch", "Open apps", android.app.NotificationManager.IMPORTANCE_HIGH))
+            val pi = android.app.PendingIntent.getActivity(ctx, pkg.hashCode(), Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            nm.notify(7000 + (pkg.hashCode() and 0xfff), android.app.Notification.Builder(ctx, "launch")
+                .setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle(s(te, "Tap to open $label", "$label తెరవడానికి నొక్కు"))
+                .setContentText(s(te, "Android didn't let ULTRON open it from the background.", "బ్యాక్‌గ్రౌండ్ నుండి తెరవడానికి Android అనుమతించలేదు."))
+                .setContentIntent(pi).setAutoCancel(true).setTimeoutAfter(120_000).build())
+            s(te, " I put a \"Tap to open $label\" notification up for you.", " \"$label తెరవడానికి నొక్కు\" నోటిఫికేషన్ పెట్టాను.")
+        } catch (_: Exception) { "" }
+    }
+
+    /** Opens one installed app by package, with honest reporting (voice/text and plans). */
+    private suspend fun openPackage(label: String, pkg: String, te: Boolean, recognised: String = label): ActionResult =
+        launchApp(label, pkg, te, if (planRunning) "plan" else "voice/text", recognised)
+
+    /** Set by the screen while a multi-step plan runs (for Diagnostics). */
+    @Volatile var planRunning = false
+
     // ---------- previous app (from ULTRON's own verified launches; Android doesn't tell apps your app history) ----------
+    /** Called after a confirmed/likely launch (the screen adds it to the library's "Recent"). */
+    var onLaunched: ((String) -> Unit)? = null
+
     private fun rememberLaunch(pkg: String, label: String) = synchronized(HISTORY) {
+        onLaunched?.invoke(pkg)
         HISTORY.removeAll { it.first == pkg }
         HISTORY.addLast(pkg to label)
         while (HISTORY.size > 10) HISTORY.removeFirst()
     }
 
+    /** Apps you used most recently (newest first), from Android's usage stats if you allowed Usage access. */
+    private fun recentFromUsage(): List<String> = try {
+        val usm = ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
+        val now = System.currentTimeMillis()
+        val home = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        usm.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, now - 6 * 3600_000L, now).orEmpty()
+            .filter { it.lastTimeUsed > 0 && it.packageName != home && !it.packageName.startsWith("com.android.systemui") }
+            .sortedByDescending { it.lastTimeUsed }.map { it.packageName }.distinct()
+    } catch (_: Exception) { emptyList() }
+
     private suspend fun previousApp(te: Boolean): ActionResult {
         val front = frontPackage()
-        val target = synchronized(HISTORY) { HISTORY.toList() }.reversed().firstOrNull { it.first != front && it.first != ctx.packageName }
+        val fromUsage = recentFromUsage().firstOrNull { it != front && it != ctx.packageName }
+            ?.let { p -> launcherApps().firstOrNull { it.second == p }?.let { it.second to it.first } }
+        // Android's usage history knows apps you opened yourself too; ULTRON's own launch list is the fallback.
+        val target = fromUsage
+            ?: synchronized(HISTORY) { HISTORY.toList() }.reversed().firstOrNull { it.first != front && it.first != ctx.packageName }
             ?: return fail(s(te, "I don't know which app was before. I only remember apps I opened for you; say \"open\" and the app's name.",
                 "ముందు ఏ యాప్ ఉందో తెలియదు. యాప్ పేరు చెప్పు."))
         return openPackage(target.second, target.first, te)

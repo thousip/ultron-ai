@@ -16,13 +16,25 @@ object OperatorRouter {
         if (Regex("^(?:clear|dismiss|remove|delete)(?: all)?(?: of)?(?: my| the)? notifications$|^నోటిఫికేషన్లు (?:క్లియర్ చేయి|తీసేయి)$").matches(t))
             return Command.ClearNotifications
         if (Regex("^(?:tell me|read|show|what are|give me)(?: me)? (?:my |the )?missed calls$").matches(t)) return Command.MissedCalls
+        if (Regex("^(?:check|read|go through) (?:my |the )?notifications and tell me (?:what|which (?:ones|notifications)?) (?:needs?|need) (?:my )?attention$|^what needs my attention$|^anything (?:important|urgent)$|^what(?:'s| is) important$").matches(t))
+            return Command.ReadNotifications(importantOnly = true)
+        // Stop the running plan/routine (same as "stop").
+        if (Regex("^(?:stop|cancel|abort|end)(?: the| this| my| that)? (?:routine|task|plan|steps)$").matches(t)) return Command.StopAll
+        // Goals: "I want to listen to music" → resume / start music in your music app, and check it plays.
+        if (Regex("^(?:i want to|i wanna|i'd like to|let me|let's) (?:listen to|hear|play) (?:some )?(?:music|songs?)$|^put on (?:some )?(?:music|songs?)$|^play some (?:music|songs?)$|^(?:i need|give me) (?:some )?music$|^(?:మ్యూజిక్|పాటలు) (?:వినాలి|పెట్టు|వినిపించు)$").matches(t))
+            return Command.MediaResume(null)
+        // "I want to watch YouTube" / "let me check Instagram" → open that app (only for names that are certainly apps).
+        Regex("^(?:i want to|i wanna|let me|i'd like to) (?:watch|use|check|see|scroll|browse) (?:my )?(.+?)(?: app)?$").find(t)?.let { m ->
+            val name = m.groupValues[1].trim()
+            if (name in AppMatcher.KNOWN_APP_WORDS || name in setOf("netflix", "hotstar", "prime video", "reels", "snapchat", "linkedin", "twitter", "x")) return Command.OpenApp(if (name == "reels") "instagram" else name)
+        }
         if (Regex("^read (?:all )?(?:my |the )?important notifications$|^read my notifications and tell me which (?:ones )?are important$|^which notifications are important$").matches(t))
             return Command.ReadNotifications(importantOnly = true)
 
         // ---- messages from someone ----
         Regex("^(?:find |read |check )?(?:me )?(?:the |my )?(?:latest|last|newest|recent|new) (?:message|messages|text|whatsapp message) from (.+?)(?: and read it(?: aloud| out| out loud)?)?(?: aloud| out loud)?$").find(t)
             ?.let { return Command.ReadMessages(who(it.groupValues[1])) }
-        Regex("^(?:find |read |check )?(.+?)'s (?:latest |last |new )?(?:message|messages|text|whatsapp message)(?: and read it(?: aloud| out)?)?(?: aloud)?$").find(t)
+        Regex("^(?:find |read |check )?(.+?)'s (?:latest |last |new )?(?:message|messages|text|whatsapp message|notification|notifications)(?: and read it(?: aloud| out)?)?(?: aloud)?$").find(t)
             ?.let { return Command.ReadMessages(who(it.groupValues[1])) }
         Regex("^what did (.+?) (?:message|text|send|whatsapp)(?: me)?$|^what (?:message|messages) did (.+?) send(?: me)?$").find(t)
             ?.let { return Command.ReadMessages(who(it.groupValues[1].ifEmpty { it.groupValues[2] })) }
@@ -42,7 +54,7 @@ object OperatorRouter {
             return Command.CallLastMissed
 
         // ---- previous app ----
-        if (Regex("^(?:switch|jump|flip) back$|^(?:switch|go|jump|flip) back to the (?:previous|last|other) app$|^(?:open |go to |switch to |return to )?(?:the )?(?:previous|last|other) app$|^return to the (?:previous|last) app$").matches(t))
+        if (Regex("^(?:open|go to|switch to|launch|reopen)(?: the| my)? (?:app|one) (?:that )?i (?:was )?(?:used|using|opened|had open|was in)(?: before| earlier| last| just now)?$|^(?:open|reopen)(?: my| the)? (?:last|previous|recent) (?:used )?app$|^(?:switch|jump|flip) back$|^(?:switch|go|jump|flip) back to the (?:previous|last|other) app$|^(?:open |go to |switch to |return to )?(?:the )?(?:previous|last|other) app$|^return to the (?:previous|last) app$").matches(t))
             return Command.PreviousApp
         Regex("^(?:return|go back|switch back|come back) to (?:the )?(.+?)(?: app)?$").find(t)
             ?.takeIf { it.groupValues[1] !in setOf("home", "home screen", "previous app", "last app", "start") }

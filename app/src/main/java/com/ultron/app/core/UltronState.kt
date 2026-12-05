@@ -91,6 +91,7 @@ data class UiState(
     val modelListFor: com.ultron.app.cloud.ProviderKind? = null,
     // Diagnostics (in memory only)
     val diag: Map<com.ultron.app.diag.DiagLog.Cat, List<com.ultron.app.diag.DiagLog.Entry>> = emptyMap(),
+    val launchDiag: List<com.ultron.app.diag.LaunchDiag.Record> = emptyList(),
     // M5 wake word "Sonu" (offline Vosk). OFF by default.
     val wakeEnabled: Boolean = false,
     val wakeRunning: Boolean = false,
@@ -134,6 +135,11 @@ data class UiState(
     val isDefaultHome: Boolean = false,
     val drawerOpen: Boolean = false,
     val allApps: List<Pair<String, String>> = emptyList(),
+    /** App library (category bar + folders). [libraryCategory] null = closed. */
+    val library: com.ultron.app.apps.AppLibraryRules.State = com.ultron.app.apps.AppLibraryRules.State(),
+    val libraryCategory: String? = null,
+    /** What SONU is doing now, shown under the category bar (see AgentPhase). */
+    val phase: com.ultron.app.actions.AgentPhase = com.ultron.app.actions.AgentPhase.IDLE,
     val homeSeq: Int = 0,                 // bumps when the Home button is pressed
     val batteryUnrestricted: Boolean = false,
     val lastCrash: String? = null,
