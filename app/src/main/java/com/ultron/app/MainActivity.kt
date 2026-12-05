@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.ultron.app.core.AppEvents
+import com.ultron.app.core.AppForeground
 import com.ultron.app.launcher.CrashLog
 import com.ultron.app.ui.home.HomeScreen
 import com.ultron.app.ui.theme.UltronTheme
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) AppEvents.homePressed()
     }
 
-    override fun onResume() { super.onResume(); WakeBus.appVisible = true }
-    override fun onPause() { WakeBus.appVisible = false; super.onPause() }
+    override fun onResume() { super.onResume(); WakeBus.appVisible = true; AppForeground.resumed(this) }
+    override fun onPause() { WakeBus.appVisible = false; AppForeground.paused(); super.onPause() }
+    override fun onDestroy() { AppForeground.destroyed(this); super.onDestroy() }
 }

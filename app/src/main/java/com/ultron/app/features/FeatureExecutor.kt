@@ -363,17 +363,32 @@ class FeatureExecutor(private val ctx: Context) {
     private suspend fun control(te: Boolean, block: suspend (ScreenReaderService) -> ActionResult): ActionResult {
         if (!prefs.phoneControl) return fail(s(te,
             "Voice phone control is off. Turn it on in Settings → Phone control.", "వాయిస్ ఫోన్ కంట్రోల్ ఆఫ్‌లో ఉంది. Settings → Phone control లో ఆన్ చేయి."))
-        val svc = ScreenReaderService.instance ?: return fail(s(te,
-            "Phone control needs \"ULTRON screen reader\" turned on in Android Accessibility (Settings → Phone control).",
-            "Accessibility లో \"ULTRON screen reader\" ఆన్ చేయాలి."))
+        val svc = ScreenReaderService.instance ?: return if (accessibilityListed()) {
+            com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.PHONE, "accessibility: switched on but not connected")
+            fail(s(te, "\"ULTRON screen reader\" is switched on, but Android hasn't started it (a battery manager may have stopped it). " +
+                "Turn it off and on again in Accessibility (Settings → Phone control), then ask again.",
+                "\"ULTRON screen reader\" ఆన్‌లో ఉంది కానీ Android దాన్ని ప్రారంభించలేదు. Accessibility లో ఆఫ్ చేసి మళ్ళీ ఆన్ చేయి."))
+        } else {
+            com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.PHONE, "accessibility: off")
+            fail(s(te, "Phone control needs \"ULTRON screen reader\" turned on in Android Accessibility (Settings → Phone control).",
+                "Accessibility లో \"ULTRON screen reader\" ఆన్ చేయాలి."))
+        }
         val (pkg, label) = withContext(Dispatchers.Main) { svc.foreground() }
         if (AutomationRules.blockedApp(pkg, label)) return fail(s(te,
             "That's a banking or payment app. I never control those.", "అది బ్యాంకింగ్/పేమెంట్ యాప్. వాటిని నేను కంట్రోల్ చేయను."))
         return block(svc)
     }
 
+    /** True if "ULTRON screen reader" is switched on in Android's Accessibility settings (connected or not). */
+    fun accessibilityListed(): Boolean = try {
+        com.ultron.app.screen.AccessStatus.listed(
+            android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+            ctx.packageName, ScreenReaderService::class.java.name)
+    } catch (_: Exception) { false }
+
     private suspend fun nav(svc: ScreenReaderService, op: NavOp, te: Boolean): ActionResult {
         val done = withContext(Dispatchers.Main) { svc.global(op) }
+        com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.PHONE, "${op.name}: ${if (done) "Android accepted" else "refused / nothing to do"}")
         return if (done) ok(s(te, "${op.label}: done.", "${op.label}: చేశాను."), verified = false)
         else fail(when (op) {
             NavOp.SCROLL_DOWN, NavOp.SCROLL_UP -> s(te, "There's nothing to scroll on this screen.", "ఈ స్క్రీన్‌లో స్క్రోల్ చేయడానికి ఏమీ లేదు.")
@@ -382,9 +397,21 @@ class FeatureExecutor(private val ctx: Context) {
     }
 
     private suspend fun tap(svc: ScreenReaderService, said: String, te: Boolean): ActionResult {
-        val hit = withContext(Dispatchers.Main) { svc.tap(said) }
-        return if (hit != null) ok(s(te, "Tapped \"$hit\".", "\"$hit\" నొక్కాను."), verified = false)
-        else fail(s(te, "I couldn't find \"$said\" to tap on this screen. Say \"what can I do here\" to hear the options.",
-            "\"$said\" ఈ స్క్రీన్‌పై కనిపించలేదు."))
+        val r = withContext(Dispatchers.Main) { svc.tap(said) }
+        com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.PHONE,
+            "tap: " + when { r.tapped != null -> "tapped"; r.choices.isNotEmpty() -> "${r.count} matches, asked"; r.risky != null -> "risky match, asked"; r.notClickable != null -> "match not tappable"; else -> "no match" })
+        return when {
+            r.tapped != null -> ok(s(te, "Tapped \"${r.tapped}\".", "\"${r.tapped}\" నొక్కాను."), verified = false)
+            r.choices.isNotEmpty() -> fail(s(te,
+                if (r.choices.size == 1) "I see ${r.count} buttons called \"${r.choices[0]}\", so I didn't tap any. Tap the right one yourself."
+                else "I see several matches: ${r.choices.joinToString(", ")}. Say \"tap\" and the exact name.",
+                "చాలా బటన్లు ఉన్నాయి: ${r.choices.joinToString(", ")}. సరైన పేరు చెప్పు."))
+            r.risky != null -> fail(s(te,
+                "The matching button is \"${r.risky}\", which may not be undoable, so I didn't tap it. If you really want it, say \"tap ${r.risky}\" and confirm.",
+                "సరిపోయే బటన్ \"${r.risky}\". అది నొక్కలేదు. కావాలంటే \"tap ${r.risky}\" అని చెప్పి నిర్ధారించు."))
+            r.notClickable != null -> fail(s(te, "I found \"${r.notClickable}\", but Android says it can't be tapped.", "\"${r.notClickable}\" కనిపించింది కానీ నొక్కలేను."))
+            else -> fail(s(te, "I couldn't find \"$said\" to tap on this screen. Say \"what can I do here\" to hear the options.",
+                "\"$said\" ఈ స్క్రీన్‌పై కనిపించలేదు."))
+        }
     }
 }

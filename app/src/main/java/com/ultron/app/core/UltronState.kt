@@ -120,6 +120,8 @@ data class UiState(
     val lastAction: com.ultron.app.actions.ActionResult? = null,   // honest result of the last action
     // M9 screen awareness (consent-based)
     val screenEnabled: Boolean = false,
+    /** Phone-control setup checklist (label → status), read from Android. See UltronViewModel.phoneSetup(). */
+    val phoneSetup: List<Pair<String, String>> = emptyList(),
     val screenReadAt: Long = 0,           // when ULTRON last read the screen (0 = nothing held)
     // M10 launcher mode + reliability
     val launcherMode: Boolean = false,    // ULTRON offered as a Home app (you still choose it in Android)

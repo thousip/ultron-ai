@@ -105,16 +105,26 @@ class ScreenReaderService : AccessibilityService() {
         return out
     }
 
-    /** Taps the best-matching label. Returns the label tapped, or null. */
-    fun tap(said: String): String? {
+    /** Result of "tap X": the label tapped, or the choices when several match, or why nothing was tapped. */
+    data class TapOutcome(val tapped: String? = null, val choices: List<String> = emptyList(), val count: Int = 0, val notClickable: String? = null, val risky: String? = null)
+
+    /** Taps the one control matching [said]. Never guesses between several equally good matches. */
+    fun tap(said: String): TapOutcome {
         val nodes = mutableListOf<Pair<AccessibilityNodeInfo, AutomationRules.Item>>()
         walk(rootInActiveWindow, 0) { n ->
             if (n.isVisibleToUser && !n.isPassword) labelOf(n)?.let { nodes += n to AutomationRules.Item(it.take(60), clickableSelfOrParent(n) != null) }
         }
-        val best = AutomationRules.pick(said, nodes.map { it.second }) ?: return null
-        val node = nodes.first { it.second === best }.first
-        val target = clickableSelfOrParent(node) ?: return null
-        return if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) best.label else null
+        return when (val c = AutomationRules.choose(said, nodes.map { it.second })) {
+            AutomationRules.Choice.None -> TapOutcome()
+            is AutomationRules.Choice.Many -> TapOutcome(choices = c.labels, count = c.count)
+            is AutomationRules.Choice.One -> {
+                val (node, item) = nodes[c.index]
+                val target = clickableSelfOrParent(node) ?: return TapOutcome(notClickable = item.label)
+                // You said something harmless but the matching button deletes/sends/buys: don't tap it unasked.
+                if (AutomationRules.risky(item.label) && !AutomationRules.risky(said)) return TapOutcome(risky = item.label)
+                if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) TapOutcome(tapped = item.label) else TapOutcome(notClickable = item.label)
+            }
+        }
     }
 
     /** Types into the focused field. Never into password fields. Returns true only if the field now shows the text. */
@@ -128,9 +138,18 @@ class ScreenReaderService : AccessibilityService() {
         return if (f.text?.toString()?.contains(text) == true) null else "I typed it but couldn't confirm it appeared"
     }
 
+    /** Scrolls the biggest scrollable area on screen (the main list, not a small carousel). */
     private fun scroll(forward: Boolean): Boolean {
         var target: AccessibilityNodeInfo? = null
-        walk(rootInActiveWindow, 0) { n -> if (target == null && n.isScrollable && n.isVisibleToUser) target = n }
+        var bestArea = -1L
+        val r = android.graphics.Rect()
+        walk(rootInActiveWindow, 0) { n ->
+            if (n.isScrollable && n.isVisibleToUser) {
+                n.getBoundsInScreen(r)
+                val area = r.width().toLong() * r.height().toLong()
+                if (area > bestArea) { bestArea = area; target = n }
+            }
+        }
         val t = target ?: return false
         return t.performAction(if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
     }

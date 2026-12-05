@@ -247,13 +247,30 @@ object CommandRouter {
     }
 
     // ---------- open app ----------
+    /** Words people add around an app name that are not part of it: "open YouTube for me now". */
+    private val APP_TAIL = Regex("(?:\\s+(?:app|application|for me|now|right now|quickly|real quick|please|pls|ya|yaar))+$")
+
+    /** The app name inside "open … app for me", or null if nothing is left. */
+    fun appName(raw: String): String? = (" " + raw.trim()).replace(APP_TAIL, "").trim().removePrefix("the ").removePrefix("my ").trim().takeIf { it.isNotEmpty() }
+
+    private val OPEN_VERBS = "open|launch|start|run|go to|switch to|bring up|pull up|fire up|load"
+    private val TE_OPEN_PREFIX = listOf("ఓపెన్ చేయి", "ఓపెన్", "తెరువు", "తెరవండి")
+    private val TE_OPEN_SUFFIX = TE_OPEN + listOf("open karo", "open kar", "kholo", "open cheyyandi", "ఓపెన్ చేయండి", "ఓపెన్ చెయ్యండి")
+
     private fun openApp(t: String): Command? {
-        Regex("^(?:open|launch|start|run|go to)\\s+(?:the\\s+)?(.+?)(?:\\s+app)?$").find(t)?.let { return Command.OpenApp(it.groupValues[1].trim()) }
-        for (v in TE_OPEN) {
+        // "open YouTube", "launch the camera app for me", "I want to open WhatsApp", "open up Chrome".
+        Regex("^(?:i want to |i wanna |i'd like to |i would like to |let me |help me |just |go ahead and )?(?:$OPEN_VERBS)(?: up)?\\s+(.+)$").find(t)?.let { m ->
+            return appName(m.groupValues[1])?.let { Command.OpenApp(it) }
+        }
+        for (v in TE_OPEN_SUFFIX) {
             if (t.endsWith(v)) {
-                val name = t.removeSuffix(v).trim().removeSuffix("ని").removeSuffix(" app").removeSuffix(" యాప్").trim()
-                if (name.isNotEmpty()) return Command.OpenApp(name)
+                val name = t.removeSuffix(v).trim().removeSuffix("ని").removeSuffix(" యాప్").trim()
+                appName(name)?.let { return Command.OpenApp(it) }
             }
+        }
+        // Telugu word order spoken the English way: "ఓపెన్ యూట్యూబ్".
+        for (v in TE_OPEN_PREFIX) {
+            if (t.startsWith("$v ")) appName(t.removePrefix(v).trim().removeSuffix(" యాప్"))?.let { return Command.OpenApp(it) }
         }
         return null
     }

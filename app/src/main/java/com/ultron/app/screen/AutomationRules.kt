@@ -28,6 +28,34 @@ object AutomationRules {
             .sortedWith(compareByDescending<Pair<Item, Int>> { it.second }.thenByDescending { it.first.clickable }.thenBy { it.first.label.length })
             .firstOrNull()?.first
 
+    /** What to tap for what you said: exactly one control, several (ULTRON asks instead of guessing), or none. */
+    sealed interface Choice {
+        data class One(val index: Int) : Choice
+        data class Many(val labels: List<String>, val count: Int) : Choice
+        data object None : Choice
+    }
+
+    /**
+     * Like [pick], but never guesses: if two or more tappable controls match equally well (two "OK" buttons, "Wi-Fi" and
+     * "Wi-Fi calling" for "wi"), it returns [Choice.Many] so ULTRON asks which one.
+     */
+    fun choose(said: String, items: List<Item>): Choice {
+        val scored = items.mapIndexed { i, it -> Triple(i, it, score(said, it.label)) }.filter { it.third >= 40 }
+        if (scored.isEmpty()) return Choice.None
+        val top = scored.maxOf { it.third }
+        var best = scored.filter { it.third == top }
+        if (best.any { it.second.clickable }) best = best.filter { it.second.clickable }
+        if (best.size == 1) return Choice.One(best[0].first)
+        // The same text twice where only one is tappable is handled above; real duplicates are ambiguous.
+        return Choice.Many(best.map { it.second.label }.distinctBy { norm(it) }.take(4), best.size)
+    }
+
+    /** Buttons whose effect is hard to undo: ULTRON asks before tapping them. */
+    private val RISKY = Regex("(?i)\\b(delete|remove|uninstall|erase|clear|reset|format|wipe|send|post|publish|submit|upload|buy|purchase|order|checkout|check out|" +
+        "subscribe|unsubscribe|call|dial|sign out|log out|logout|block|report|discard|forward|reply all|install|update|accept|agree|confirm)\\b")
+
+    fun risky(label: String) = RISKY.containsMatchIn(label)
+
     /** Apps ULTRON must never control (banking/payments). */
     fun blockedApp(pkg: String, appLabel: String) = SafetyGate.isFinancePackage(pkg) || SafetyGate.isFinanceName(appLabel)
 

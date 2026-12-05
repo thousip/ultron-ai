@@ -48,13 +48,53 @@ class ActionExecutor(private val ctx: Context) {
     private fun ok(msg: String, verified: Boolean = true) = ActionResult(true, verified, msg)
     private fun fail(msg: String) = ActionResult(false, false, msg)
 
+    /**
+     * Starts an activity. Uses ULTRON's visible screen when it is in front (Android's preferred, foreground way),
+     * otherwise the app context. Returns false if Android refused; the reason goes to Diagnostics → Phone control.
+     * NOTE: "true" only means Android accepted the request. Android silently drops starts it blocks from the background,
+     * so app launches are checked afterwards with [launchChecked].
+     */
     private fun start(i: Intent): Boolean = try {
-        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val host = com.ultron.app.core.AppForeground.activity()
+        (host ?: ctx).startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (e: ActivityNotFoundException) {
+        phoneLog("start refused: no app handles ${i.action ?: i.component?.packageName ?: "intent"}")
         false
     } catch (e: SecurityException) {
+        phoneLog("start refused by Android security (${e.javaClass.simpleName})")
         false
+    } catch (e: RuntimeException) {
+        phoneLog("start failed: ${e.javaClass.simpleName}")
+        false
+    }
+
+    private fun phoneLog(text: String) = com.ultron.app.diag.DiagLog.add(com.ultron.app.diag.DiagLog.Cat.PHONE, text)
+
+    /** The app in front according to the Accessibility service, or null if it is off. */
+    private fun frontPackage(): String? = try {
+        ScreenReaderService.instance?.foreground()?.first?.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) { null }
+
+    /**
+     * Starts [intent] and waits (up to ~2.5 s) for evidence that it opened. [targetPkg] null = any app other than ULTRON.
+     * Returns null if Android refused outright (no app / security), else the [LaunchRules.Verdict].
+     */
+    private suspend fun launchChecked(intent: Intent, targetPkg: String?): LaunchRules.Verdict? {
+        val wasVisible = com.ultron.app.core.AppForeground.visible
+        val coveredBefore = com.ultron.app.core.AppForeground.coveredCount
+        if (!start(intent)) return null
+        var v = LaunchRules.Verdict.UNKNOWN
+        val until = System.currentTimeMillis() + 2500
+        while (System.currentTimeMillis() < until) {
+            delay(150)
+            val covered = com.ultron.app.core.AppForeground.coveredCount != coveredBefore
+            v = LaunchRules.verdict(wasVisible, covered, frontPackage(), targetPkg, ctx.packageName)
+            if (LaunchRules.settled(v)) break
+        }
+        phoneLog("launch ${targetPkg ?: intent.action ?: "intent"}: $v (ULTRON was ${if (wasVisible) "in front" else "in background"}, " +
+            "accessibility ${if (ScreenReaderService.instance != null) "connected" else "not connected"})")
+        return v
     }
 
     suspend fun run(c: Command, te: Boolean, lastReply: String?, contact: Contact? = null): ActionResult = try {
@@ -103,44 +143,76 @@ class ActionExecutor(private val ctx: Context) {
         return pm.queryIntentActivities(i, 0).map { it.loadLabel(pm).toString() to it.activityInfo.packageName }.distinctBy { it.second }
     }
 
-    private fun openApp(name: String, te: Boolean): ActionResult {
-        val match = AppMatcher.best(name, launcherApps())
-            ?: return openByRole(name, te)
-            ?: fail(s(te, "I couldn't find an app called \"$name\" on this phone.", "\"$name\" అనే యాప్ ఈ ఫోన్‌లో కనిపించలేదు."))
-        val (label, pkg) = match
+    /**
+     * "Open YouTube": finds the installed app by its visible name (PackageManager, no hard-coded packages), asks if
+     * several apps match, opens it with its own launch intent, and reports what really happened.
+     */
+    private suspend fun openApp(name: String, te: Boolean): ActionResult {
+        val apps = withContext(Dispatchers.IO) { launcherApps() }
+        val res = AppMatcher.resolve(name, apps)
+        phoneLog("open app \"${name.take(40)}\": ${apps.size} launcher apps visible → ${res.javaClass.simpleName}")
+        // An app with exactly that name wins; otherwise core words ("phone", "camera", "messages") use their Android role,
+        // so a near-name like "Phone Clone" is never opened by mistake.
+        if (!(res is AppMatcher.Resolution.Found && res.exact)) openByRole(name, te)?.let { return it }
+        return when (res) {
+            is AppMatcher.Resolution.Found -> openPackage(res.label, res.pkg, te)
+            is AppMatcher.Resolution.Ambiguous -> fail(s(te,
+                "I found more than one app for \"$name\": ${res.options.joinToString(", ") { it.first }}. Say \"open\" and the full name.",
+                "\"$name\" కి చాలా యాప్‌లు ఉన్నాయి: ${res.options.joinToString(", ") { it.first }}. పూర్తి పేరు చెప్పు."))
+            AppMatcher.Resolution.None -> fail(s(te,
+                if (apps.isEmpty()) "I can't see any apps on this phone, so I can't open \"$name\". (Android hid the app list from ULTRON.)"
+                else "I couldn't find an app called \"$name\" on this phone.",
+                "\"$name\" అనే యాప్ ఈ ఫోన్‌లో కనిపించలేదు."))
+        }
+    }
+
+    /** Opens one installed app by package, with honest reporting. */
+    private suspend fun openPackage(label: String, pkg: String, te: Boolean): ActionResult {
         if (SafetyGate.isFinancePackage(pkg) || SafetyGate.isFinanceName(label)) return fail(blockedMessage(te))
         if (pkg == ctx.packageName) return ok(s(te, "I'm already open!", "నేను ఇప్పటికే తెరిచే ఉన్నాను!"))
-        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-            ?: return fail(s(te, "$label can't be opened directly.", "$label ని నేరుగా తెరవలేను."))
-        return if (start(intent)) ok(s(te, "Opening $label.", "$label తెరుస్తున్నాను."))
-        else fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు."))
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: launcherIntentFor(pkg)
+            ?: return fail(s(te, "$label is installed but has no screen Android lets me open directly.", "$label ని నేరుగా తెరవలేను."))
+        val v = launchChecked(intent, pkg)
+            ?: return fail(s(te, "Android didn't let me open $label.", "$label ని తెరవడానికి Android అనుమతించలేదు."))
+        return LaunchRules.message(v, label, te)
+    }
+
+    /** Fallback when getLaunchIntentForPackage gives nothing: the app's launcher activity, found the same way as the list. */
+    private fun launcherIntentFor(pkg: String): Intent? {
+        val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+        @Suppress("DEPRECATION")
+        val ri = ctx.packageManager.queryIntentActivities(q, 0).firstOrNull() ?: return null
+        return Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(pkg, ri.activityInfo.name)
     }
 
     /**
      * Core apps whose name differs between phones (OPPO "Phone" vs "Dialer"…): opened by their Android role instead.
      * Only for these exact words, so a typo never launches an unrelated app. Null = not a core-app word.
      */
-    private fun openByRole(name: String, te: Boolean): ActionResult? {
-        val (intent, label) = when (AppMatcher.english(name).trim().lowercase()) {
-            "camera" -> Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) to "the camera"
-            "phone", "dialer", "dialler", "phone app" -> Intent(Intent.ACTION_DIAL) to "the phone app"
-            "messages", "messaging", "sms", "text messages" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING) to "messages"
-            "browser", "internet", "web browser" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) to "the browser"
-            "maps", "map", "google maps" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS) to "maps"
-            "music", "music player" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC) to "the music app"
-            "gallery", "photos" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY) to "the gallery"
-            "contacts" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS) to "contacts"
-            "settings" -> Intent(Settings.ACTION_SETTINGS) to "Settings"
+    private suspend fun openByRole(name: String, te: Boolean): ActionResult? {
+        val (intent, label) = when (AppMatcher.coreRole(name)) {
+            "camera" -> Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) to s(te, "the camera", "కెమెరా")
+            "dialer" -> Intent(Intent.ACTION_DIAL) to s(te, "the phone app", "ఫోన్ యాప్")
+            "messaging" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING) to s(te, "messages", "మెసేజెస్")
+            "browser" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) to s(te, "the browser", "బ్రౌజర్")
+            "maps" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MAPS) to s(te, "maps", "మ్యాప్స్")
+            "music" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC) to s(te, "the music app", "మ్యూజిక్ యాప్")
+            "gallery" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY) to s(te, "the gallery", "గ్యాలరీ")
+            "contacts" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS) to s(te, "contacts", "కాంటాక్ట్స్")
+            "settings" -> Intent(Settings.ACTION_SETTINGS) to s(te, "Settings", "సెట్టింగ్స్")
             else -> return null
         }
-        return if (start(intent)) ok(s(te, "Opening $label.", "$label తెరుస్తున్నాను."), verified = false)
-        else fail(s(te, "I couldn't find an app for $label on this phone.", "$label కోసం యాప్ కనిపించలేదు."))
+        val v = launchChecked(intent, null)
+            ?: return fail(s(te, "I couldn't find an app for $label on this phone.", "$label కోసం యాప్ కనిపించలేదు."))
+        return LaunchRules.message(v, label, te)
     }
 
     /** Home without the Accessibility service: Android's normal "go to the home screen" intent. */
-    private fun homeIntent(te: Boolean): ActionResult =
-        if (start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))) ok(s(te, "Home: done.", "హోమ్: చేశాను."), verified = false)
-        else fail(s(te, "Android didn't let me go Home.", "హోమ్‌కి వెళ్ళలేకపోయాను."))
+    private suspend fun homeIntent(te: Boolean): ActionResult = when (launchChecked(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), null)) {
+        LaunchRules.Verdict.CONFIRMED, LaunchRules.Verdict.LIKELY -> ok(s(te, "Home: done.", "హోమ్: చేశాను."))
+        LaunchRules.Verdict.UNKNOWN -> ok(s(te, "I asked Android to go Home, but I can't check it.", "హోమ్‌కి వెళ్ళమని అడిగాను, చెక్ చేయలేను."), verified = false)
+        else -> fail(s(te, "Android didn't let me go Home.", "హోమ్‌కి వెళ్ళలేకపోయాను."))
+    }
 
     // ---------- media ----------
     /**
@@ -171,7 +243,9 @@ class ActionExecutor(private val ctx: Context) {
 
     // ---------- maps ----------
     /** Directions to a place you named. Opens the maps app with the destination; YOU press Start. No location is read. */
-    private fun navigate(dest: String, te: Boolean): ActionResult {
+    private suspend fun navigate(dest: String, te: Boolean): ActionResult {
+        val asApp = AppMatcher.resolve(dest, withContext(Dispatchers.IO) { launcherApps() })
+        if (asApp is AppMatcher.Resolution.Found && asApp.exact) return openPackage(asApp.label, asApp.pkg, te)
         val q = Uri.encode(dest)
         val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q"))
         val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q"))
@@ -278,7 +352,7 @@ class ActionExecutor(private val ctx: Context) {
     }
 
     // ---------- settings ----------
-    private fun settings(p: SettingsPage, te: Boolean): ActionResult {
+    private suspend fun settings(p: SettingsPage, te: Boolean): ActionResult {
         val action = when (p) {
             SettingsPage.WIFI -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
             SettingsPage.MOBILE_DATA -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_DATA_ROAMING_SETTINGS
@@ -297,7 +371,9 @@ class ActionExecutor(private val ctx: Context) {
             return if (start(Intent(action, Uri.parse("package:" + ctx.packageName)))) ok(s(te, "Opened ULTRON's app info. Permissions are under \"Permissions\".", "ULTRON యాప్ ఇన్ఫో తెరిచాను."))
             else fail(s(te, "I couldn't open ULTRON's app info.", "ULTRON యాప్ ఇన్ఫో తెరవలేకపోయాను."))
         }
-        if (!start(Intent(action)) && !start(Intent(Settings.ACTION_SETTINGS))) return fail(s(te, "I couldn't open Settings.", "సెట్టింగ్స్ తెరవలేకపోయాను."))
+        val v = launchChecked(Intent(action), null) ?: launchChecked(Intent(Settings.ACTION_SETTINGS), null)
+            ?: return fail(s(te, "I couldn't open Settings.", "సెట్టింగ్స్ తెరవలేకపోయాను."))
+        if (v == LaunchRules.Verdict.BLOCKED || v == LaunchRules.Verdict.UNKNOWN) return LaunchRules.message(v, s(te, "${p.label} settings", "${p.label} సెట్టింగ్స్"), te)
         val toggleNote = when (p) {
             SettingsPage.WIFI, SettingsPage.BLUETOOTH, SettingsPage.MOBILE_DATA, SettingsPage.AIRPLANE, SettingsPage.LOCATION ->
                 s(te, " Android doesn't let apps switch this themselves, so tap the switch there.", " దీన్ని యాప్‌లు స్వయంగా మార్చలేవు, అక్కడ స్విచ్ నొక్కు.")

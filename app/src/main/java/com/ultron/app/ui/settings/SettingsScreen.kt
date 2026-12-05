@@ -259,6 +259,12 @@ fun SettingsScreen(
             "ULTRON acts only when you ask, never in banking/payment apps or password fields, and never presses Send or Call.")
         Item(if (ui.phoneControl) "Voice phone control: ON · tap to turn off" else "Voice phone control: OFF · tap to turn on", onClick = { vm.setPhoneControl(!ui.phoneControl) })
         if (ui.phoneControl && !ui.screenEnabled) Item("Turn on \"ULTRON screen reader\" in Accessibility", onClick = onOpenAccessibility)
+        Info("Opening apps (\"open YouTube\"), settings pages, flashlight, volume and media keys work without these. Setup status:")
+        ui.phoneSetup.forEach { (k, v) -> Info("• $k: $v") }
+        Item("Open Accessibility settings", onClick = onOpenAccessibility)
+        Item("Open Notification access settings", onClick = { vm.openNotificationAccess() })
+        Item("Open ULTRON's App info (permissions)", onClick = { vm.openAppInfo() })
+        Item("Refresh status", onClick = { vm.refreshPanels() })
 
         Section("Research · optional")
         Info("\"Research …\" / \"look up …\" reads a short Wikipedia summary with its source link. Only the topic you say is sent to " +

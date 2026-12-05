@@ -11,32 +11,78 @@ object AppMatcher {
         "ఫైల్స్" to "files", "ప్లే స్టోర్" to "play store", "క్యాలెండర్" to "calendar", "నోట్స్" to "notes",
     )
 
+    /**
+     * Core apps whose label differs between phones (OPPO "Phone" vs "Dialer"…). They are opened by their Android role
+     * (dialer, camera, SMS…) unless an app with exactly that name is installed. Value = role key used by the executor.
+     */
+    val CORE_ROLES = mapOf(
+        "camera" to "camera", "phone" to "dialer", "dialer" to "dialer", "dialler" to "dialer", "phone app" to "dialer",
+        "messages" to "messaging", "messaging" to "messaging", "sms" to "messaging", "text messages" to "messaging",
+        "browser" to "browser", "internet" to "browser", "web browser" to "browser",
+        "maps" to "maps", "map" to "maps", "google maps" to "maps",
+        "music" to "music", "music player" to "music",
+        "gallery" to "gallery", "photos" to "gallery",
+        "contacts" to "contacts",
+        "settings" to "settings",
+    )
+
+    /** Words that are certainly app names, so "take me to youtube" opens the app, not map directions. */
+    val KNOWN_APP_WORDS = CORE_ROLES.keys + setOf(
+        "youtube", "whatsapp", "instagram", "chrome", "gmail", "play store", "files", "calendar", "clock", "calculator",
+        "spotify", "facebook", "telegram", "notes", "youtube music",
+    )
+
     private fun clean(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), "")
 
     /** English version of a Telugu app name, if known. */
     fun english(name: String): String = TELUGU_NAMES[name.trim()] ?: name
 
-    /** Returns the best (label, package) for [query] among [apps], or null if nothing is close. */
-    fun best(query: String, apps: List<Pair<String, String>>): Pair<String, String>? {
+    /** The role key for a core app word ("phone" → "dialer"), or null. */
+    fun coreRole(name: String): String? = CORE_ROLES[english(name).trim().lowercase()]
+
+    /** How well an app label matches what you said (0 = not at all). */
+    fun score(query: String, label: String): Int {
         val q = clean(english(query))
-        if (q.isEmpty()) return null
-        var best: Pair<String, String>? = null
-        var bestScore = 0
-        for (app in apps) {
-            val l = clean(app.first)
-            val score = when {
-                l == q -> 100
-                l.startsWith(q) -> 80
-                q.length >= 3 && l.contains(q) -> 60
-                q.length >= 4 && distance(l, q) <= (if (q.length >= 7) 2 else 1) -> 50
-                else -> 0
-            }
-            if (score > bestScore || (score == bestScore && score > 0 && app.first.length < (best?.first?.length ?: Int.MAX_VALUE))) {
-                best = app
-                bestScore = score
-            }
+        val l = clean(label)
+        if (q.isEmpty() || l.isEmpty()) return 0
+        return when {
+            l == q -> 100
+            l.startsWith(q) -> 80
+            q.length >= 3 && l.contains(q) -> 60
+            q.length >= 4 && distance(l, q) <= (if (q.length >= 7) 2 else 1) -> 50
+            else -> 0
         }
-        return best
+    }
+
+    /** Result of looking up an app name among installed launcher apps (label, package). */
+    sealed interface Resolution {
+        /** One clear app. [exact] = the label is exactly what you said. */
+        data class Found(val label: String, val pkg: String, val exact: Boolean) : Resolution
+        /** Several apps match equally well: ULTRON must ask which one, never guess. */
+        data class Ambiguous(val options: List<Pair<String, String>>) : Resolution
+        data object None : Resolution
+    }
+
+    /**
+     * Picks the app you meant. Exact name wins; otherwise the single best match. If two or more DIFFERENT apps match
+     * equally well (e.g. "you" → YouTube, YouTube Music), it returns [Resolution.Ambiguous] so ULTRON asks.
+     */
+    fun resolve(query: String, apps: List<Pair<String, String>>): Resolution {
+        val scored = apps.distinctBy { it.second }.map { it to score(query, it.first) }.filter { it.second > 0 }
+        if (scored.isEmpty()) return Resolution.None
+        val top = scored.maxOf { it.second }
+        val best = scored.filter { it.second == top }.map { it.first }
+        if (best.size == 1) return Resolution.Found(best[0].first, best[0].second, top == 100)
+        // Same score: if one label is clearly the shortest (e.g. "YouTube" vs "YouTube Kids" for a prefix) it is still
+        // ambiguous, because the user may have meant either. Ask.
+        return Resolution.Ambiguous(best.sortedBy { it.first.length }.take(4))
+    }
+
+    /** Returns the best (label, package) for [query] among [apps], or null if nothing is close. Kept for older callers. */
+    fun best(query: String, apps: List<Pair<String, String>>): Pair<String, String>? = when (val r = resolve(query, apps)) {
+        is Resolution.Found -> r.label to r.pkg
+        is Resolution.Ambiguous -> r.options.first()
+        Resolution.None -> null
     }
 
     /** Edit distance (typos and speech mistakes). */

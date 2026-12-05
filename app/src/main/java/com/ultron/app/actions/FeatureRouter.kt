@@ -40,6 +40,13 @@ object FeatureRouter {
         }
         if (op != null) return Command.Nav(op)
         media(t)?.let { return it }
+        // "take me to Settings / YouTube" is an app, not map directions.
+        Regex("^(?:take me|bring me|go) (?:to|into) (?:the |my )?(.{2,40}?)$").find(t)?.let { m ->
+            val d = m.groupValues[1]
+            if (Regex("(?:^| )settings?$").containsMatchIn(d)) return CommandRouter.parse("open $d") ?: Command.OpenSettings(SettingsPage.MAIN)
+            val name = CommandRouter.appName(d) ?: d
+            if (d.endsWith(" app") || AppMatcher.english(name).lowercase() in AppMatcher.KNOWN_APP_WORDS) return Command.OpenApp(name)
+        }
         Regex("^(?:navigate|directions|get directions|give me directions|take me|drive|route me)(?: me)? to (.{2,80})$").find(t)?.let { return Command.Navigate(it.groupValues[1].trim()) }
         Regex("^(.{2,80}?)\\s*(?:కి|కు) (?:దారి చూపించు|నావిగేట్ చేయి|వెళ్ళాలి)$").find(t)?.let { return Command.Navigate(it.groupValues[1].trim()) }
         if (has(t, "what can i do here", "what can i tap", "what buttons are here", "what are the options here", "ఇక్కడ ఏమి చేయొచ్చు")) return Command.ScreenActions

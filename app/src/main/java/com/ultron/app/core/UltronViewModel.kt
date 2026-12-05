@@ -740,6 +740,7 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
                     notifAccess = notif, usageAccess = usage, recentApps = apps, tasks = tasks, nextAlarm = alarm,
                     launcherMode = launcher.available(), isDefaultHome = launcher.isDefaultHome(),
                     batteryUnrestricted = launcher.batteryUnrestricted(), lastCrash = CrashLog.read(getApplication())?.lineSequence()?.take(2)?.joinToString(" · "),
+                    phoneSetup = phoneSetup(notif),
                 )
             }
         }
@@ -760,6 +761,31 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
         if (com.ultron.app.actions.SafetyGate.isFinancePackage(pkg)) return showMessage("Banking and payment apps are blocked.")
         if (!panels.openNotification(pkg)) showMessage("Couldn't open that app.")
     }
+    /**
+     * Phone-control setup status, read from Android (nothing is requested here). Only permissions ULTRON really uses are
+     * listed; camera and location are shown as "not needed" because ULTRON uses your camera app and never reads location.
+     */
+    private fun phoneSetup(notifAccess: Boolean): List<Pair<String, String>> {
+        val app = getApplication<Application>()
+        fun granted(p: String) = app.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val a11y = com.ultron.app.screen.AccessStatus.state(actions.features.accessibilityListed(), ScreenReaderService.instance != null)
+        val last = com.ultron.app.diag.DiagLog.entries(com.ultron.app.diag.DiagLog.Cat.PHONE).firstOrNull()?.text
+        return listOf(
+            "Voice phone control switch" to if (prefs.phoneControl) "ON ✓" else "OFF (needed for back, home, scroll, tap)",
+            "Accessibility: ULTRON screen reader" to when (a11y) {
+                com.ultron.app.screen.AccessStatus.State.CONNECTED -> "ON and connected ✓"
+                com.ultron.app.screen.AccessStatus.State.ON_NOT_CONNECTED -> "ON but NOT connected: turn it off and on again"
+                com.ultron.app.screen.AccessStatus.State.OFF -> "OFF (needed for back, recents, scroll, tap, and to confirm app launches)"
+            },
+            "Microphone" to if (granted(android.Manifest.permission.RECORD_AUDIO)) "allowed ✓" else "not allowed (asked when you tap the mic)",
+            "Contacts" to if (granted(android.Manifest.permission.READ_CONTACTS)) "allowed ✓" else "not allowed (asked when you say \"call …\")",
+            "Notification access" to if (notifAccess) "allowed ✓" else "off (only for reading notifications)",
+            "Camera" to "not needed: ULTRON opens your camera app",
+            "Location" to "not needed: ULTRON never reads your location",
+            "Last phone action" to (last ?: "none yet"),
+        )
+    }
+
     fun openNotificationAccess() { if (!panels.openNotificationAccess()) showMessage("Couldn't open Android settings.") }
     fun openUsageAccess() { if (!panels.openUsageAccess()) showMessage("Couldn't open Android settings.") }
     fun openAccessibilitySettings() {

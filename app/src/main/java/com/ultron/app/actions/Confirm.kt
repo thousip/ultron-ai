@@ -32,6 +32,8 @@ object Confirm {
             "Matching memories are deleted from this phone. This can't be undone."
         Command.ForgetAll -> (if (te) "నా జ్ఞాపకాలన్నీ తొలగించనా" else "Delete ALL my memories") to
             "Everything you asked ULTRON to remember is deleted from this phone. This can't be undone."
+        is Command.Tap -> (if (te) "\"${c.label}\" నొక్కనా" else "Tap \"${c.label}\" on the screen") to
+            "This button may do something that can't be undone (send, delete, buy, call…). ULTRON taps it only after you say yes."
         is Command.TypeText -> (if (te) "\"${c.text}\" టైప్ చేయనా" else "Type \"${c.text}\" into the open text field") to
             "ULTRON types it into the field that is selected right now. Password fields and banking apps are never typed into. Nothing is sent: YOU press Send."
         Command.ExpenseUndo -> (if (te) "చివరి ఖర్చు నమోదును తొలగించనా" else "Delete the last money entry") to

@@ -7,7 +7,7 @@ package com.ultron.app.diag
  * Callers must log technical facts only (codes, states, what the WAKE model heard) — never message or screen text.
  */
 object DiagLog {
-    enum class Cat(val label: String, val max: Int) { WAKE("Wake word", 10), VOICE("Voice", 20), CLOUD("Cloud AI", 10), SYSTEM("System", 20) }
+    enum class Cat(val label: String, val max: Int) { WAKE("Wake word", 10), VOICE("Voice", 20), CLOUD("Cloud AI", 10), SYSTEM("System", 20), PHONE("Phone control", 20) }
     data class Entry(val time: Long, val cat: Cat, val text: String)
 
     private val lists = Cat.entries.associateWith { ArrayDeque<Entry>() }
