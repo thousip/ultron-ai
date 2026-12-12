@@ -6,7 +6,6 @@ import json
 import os
 import sys
 import threading
-import time
 
 from .observability import Logger
 from .runtime import DEFAULT_HOME, Runtime, detect_runtime

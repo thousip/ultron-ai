@@ -2,12 +2,10 @@
 import os
 import sqlite3
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 from sonu import db
-from sonu.memory import MemoryStore
 from sonu.queue import LeaseLost, TaskQueue, backoff
 from sonu.security import (REDACTOR, Audit, PermissionDenied, Permissions, SecretStore, SecurityError, Untrusted,
                            ValidationError, injection_flags, safe_path)
