@@ -29,18 +29,25 @@ MAX_OUTPUT = 64 * 1024
 FORBIDDEN_ARGS = {"-rf", "--no-preserve-root"}
 
 
+def bwrap_args(ws: str) -> list[str]:
+    """The sandbox layout. Order matters: later mounts cover earlier ones, so /tmp is replaced BEFORE the workspace
+    (which may itself live under /tmp) is bound writable."""
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+            "--bind", ws, ws, "--unshare-net", "--die-with-parent", "--chdir", ws]
+
+
 @lru_cache(maxsize=1)
 def bwrap_isolates() -> bool:
-    """True only if bubblewrap really blocks writes outside the sandbox on this machine."""
-    bw = shutil.which("bwrap")
-    if not bw:
+    """True only if bubblewrap, with the exact layout used for real runs, lets a program write inside the workspace
+    AND stops it writing outside. (Under proot on Android it runs but isolates nothing, so this is False there.)"""
+    if not shutil.which("bwrap"):
         return False
     try:
-        with tempfile.TemporaryDirectory() as inside, tempfile.TemporaryDirectory() as outside:
-            probe = Path(outside) / "escape"
-            subprocess.run([bw, "--ro-bind", "/", "/", "--bind", inside, inside, "--dev", "/dev", "--unshare-net",
-                            "--die-with-parent", "sh", "-c", f"echo x > {probe}"], capture_output=True, timeout=10)
-            return not probe.exists()
+        with tempfile.TemporaryDirectory() as inside, tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as outside:
+            probe_out, probe_in = Path(outside) / "escape", Path(inside) / "ok"
+            subprocess.run([*bwrap_args(inside), "sh", "-c", f"echo x > {probe_in}; echo x > {probe_out}"],
+                           capture_output=True, timeout=10)
+            return probe_in.exists() and not probe_out.exists()
     except Exception:
         return False
 
@@ -94,8 +101,7 @@ class ShellTool(Tool):
                "PYTHONDONTWRITEBYTECODE": "1"}
         cmd = [exe, *argv[1:]]
         if bwrap_isolates():
-            cmd = ["bwrap", "--ro-bind", "/", "/", "--bind", str(ws), str(ws), "--dev", "/dev", "--proc", "/proc",
-                   "--tmpfs", "/tmp", "--unshare-net", "--die-with-parent", "--chdir", str(ws), *cmd]
+            cmd = [*bwrap_args(str(ws)), *cmd]
         try:
             p = subprocess.run(cmd, cwd=ws, env=env, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
                                preexec_fn=_limits(int(timeout) + 1, int(ctx.config.get("shell_mem_mb", 1024))))

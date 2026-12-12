@@ -52,6 +52,19 @@ class ToolTest(RtCase):
         self.assertFalse(r.ok)
         self.assertEqual(r.output["exit_code"], 3)
 
+    def test_container_sandbox_blocks_escape_when_available(self):
+        from sonu.tools.shell import bwrap_isolates
+        if not bwrap_isolates():
+            self.skipTest("bubblewrap doesn't isolate here (e.g. proot on Android): process limits only")
+        target = Path.home() / f"sonu-escape-{os.getpid()}"
+        code = f"open({str(target)!r}, 'w').write('x')"
+        r = self.call("coding", "shell", "run", argv=["python3", "-c", code])
+        self.assertFalse(target.exists(), "a sandboxed program wrote outside the workspace")
+        self.assertFalse(r.ok)
+        r = self.call("coding", "shell", "run", argv=["python3", "-c", "open('inside.txt','w').write('ok')"])
+        self.assertTrue(r.ok, r.error)
+        self.assertTrue(Path(self.ws, "inside.txt").exists())
+
     @unittest.skipUnless(shutil.which("git"), "git not installed")
     def test_git(self):
         self.call("file", "files", "write", path="f.txt", content="x")
