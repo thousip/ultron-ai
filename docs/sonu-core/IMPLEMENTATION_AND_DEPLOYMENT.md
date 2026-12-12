@@ -16,7 +16,7 @@
 | Crash recovery across processes | DONE | SIGKILL test |
 | Project memory: versions, FTS, isolation | DONE | `MemoryTest` |
 | Security: permissions, secrets, redaction, audit chain, injection handling | DONE | `SecurityTest`, `ToolTest` |
-| Shell sandbox | PARTIAL (process limits; no container under proot) | `test_shell_controls` |
+| Shell sandbox | DONE in CI (bubblewrap); PARTIAL on the phone (process limits) | `test_shell_controls` |
 | Tools: files, shell, git, database, memory, guard, http, automation | DONE | `ToolTest` |
 | Browser | PARTIAL (text only, no JavaScript) | live test |
 | Android tool | UNVERIFIED on the phone | unavailable path tested |
@@ -68,7 +68,7 @@ SONU_API_TOKEN=... ./sonu.sh serve --with-worker     # HTTP API on 127.0.0.1:876
 
 ```sh
 cd core
-python3 -m unittest discover -s tests -v                  # 53 tests (51 run offline)
+python3 -m unittest discover -s tests -v                  # 54 tests (51 run on the phone offline)
 SONU_TEST_NETWORK=1 python3 -m unittest discover -s tests # include live network tests
 python3 -m pyflakes sonu tests                            # lint (pip install pyflakes)
 ```

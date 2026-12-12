@@ -31,12 +31,12 @@ Each subtask execution is a span in `spans`. Its trace id is the task id, with a
 
 ## Automated tests (DONE)
 
-Run: `cd core && python3 -m unittest discover -s tests -v`. 53 tests; 2 network tests skip unless `SONU_TEST_NETWORK=1`.
+Run: `cd core && python3 -m unittest discover -s tests -v`. 54 tests; 2 network tests skip unless `SONU_TEST_NETWORK=1`, and the container-escape test skips where bubblewrap does not isolate (the phone).
 
 | File | Tests | Covers |
 |---|---|---|
 | test_foundation.py | 19 | migrations (once, backup, checksum, rollback, constraints, trigger SQL), redaction, secret file mode, path sandbox incl. symlinks, audit tampering, grant rules, injection wrapping, memory isolation, versions, rollback, forget, working memory, queue idempotency, fencing, backoff, dead letter, dependencies, lease expiry, checkpoints |
-| test_tools.py | 11 | files (backup, no delete), permission denial recorded, shell allowlist, paths, env scrub, timeout, exit codes, git, database read-only, ATTACH refused, atomic scripts, web allowlist, SSRF, android/llm unavailable, secret scan, catalogue, live browser* |
+| test_tools.py | 12 | files (backup, no delete), permission denial recorded, shell allowlist, paths, env scrub, timeout, exit codes, git, database read-only, ATTACH refused, atomic scripts, container escape blocked (CI), web allowlist, SSRF, android/llm unavailable, secret scan, catalogue, live browser* |
 | test_orchestration.py | 16 | understanding, plan validation (permission, cycle, no checks), file+memory end to end with events, python script + tests, database, unknown objective, refusal without workaround, **lying tool caught by verification**, **reassignment**, idempotent submit, automation run, security check, 12 agents, dynamic agents (no escalation, restart), message contracts, live research* |
 | test_recovery_api_learning.py | 7 | **SIGKILL crash → resume from checkpoint without repeating work**, timeout → dead letter → re-plan, API auth and flow, token rule, self-improvement loop end to end, proposals can't touch security, installed skill lifecycle |
 
