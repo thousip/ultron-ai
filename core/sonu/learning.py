@@ -149,6 +149,15 @@ class Learning:
         row = self.conn.execute("SELECT * FROM skills WHERE id=?", (skill_id,)).fetchone()
         if not row or row["status"] not in ("proposed", "tested"):
             raise ValidationError("only proposed skills can be evaluated")
+        if json.loads(row["definition_json"]).get("kind") == "plan":
+            from .skills import SkillStore
+            try:
+                SkillStore(self.rt).check_plan(skill_id)
+            except Exception as e:
+                with db.tx(self.conn):
+                    self.conn.execute("UPDATE skills SET status='rejected', test_report=? WHERE id=?",
+                                      (f"plan check failed: {e}", skill_id))
+                return False
         core = Path(__file__).resolve().parent.parent
         cmd = test_cmd or [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"]
         env = {"PATH": "/usr/bin:/bin", "SONU_SKIP_SLOW": "1", "LANG": "C.UTF-8"}

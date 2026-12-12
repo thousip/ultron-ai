@@ -45,6 +45,8 @@ CATALOGUE: list[AgentSpec] = [
 ]
 
 _SENT = re.compile(r"(?<=[.!?])\s+")
+_BOILER = re.compile(r"^(This article|For other uses|Not to be confused|This page|Jump to|From Wikipedia)|IPA phonetic|"
+                     r"question marks, boxes|may need to be rewritten|citation needed", re.I)
 
 
 class ResearchAgent(Agent):
@@ -74,7 +76,8 @@ class ResearchAgent(Agent):
             raise StepFailed("no source could be read", retryable=True)
         sentences = []
         for p in good:
-            para = next((ln for ln in p["text"].splitlines() if len(ln) > 120), p["text"][:600])
+            para = next((ln for ln in p["text"].splitlines() if len(ln) > 120 and not _BOILER.search(ln)),
+                        p["text"][:600])
             sentences.extend(_SENT.split(para)[:3])
         summary = " ".join(s.strip() for s in sentences if s.strip())[:1500]
         flags = sorted({f for p in good for f in injection_flags(p["text"])})

@@ -1,0 +1,18 @@
+{
+  "name": "daily_note",
+  "description": "Write a dated note into notes/daily/ and remember it.",
+  "trigger": "^(?:daily note|note for today)[: ]+(?P<text>.+)$",
+  "example": "daily note: bought milk",
+  "steps": [
+    {"id": "a", "agent": "file", "title": "Write the daily note", "depends_on": [],
+     "actions": [{"tool": "files", "action": "write",
+                  "args": {"path": "notes/daily/{text_slug}.md", "content": "{text}\n", "overwrite": true}}]},
+    {"id": "b", "agent": "memory", "title": "Remember the note", "depends_on": ["a"],
+     "actions": [{"tool": "memory", "action": "remember",
+                  "args": {"key": "daily:{text_slug}", "content": "{text}", "kind": "short"}}]}
+  ],
+  "checks": [
+    {"type": "file_contains", "path": "notes/daily/{text_slug}.md", "text": "{text}"},
+    {"type": "memory_has", "key": "daily:{text_slug}"}
+  ]
+}

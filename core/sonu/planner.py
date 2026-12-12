@@ -269,6 +269,10 @@ class Planner:
         prev_last: list[str] = []
         unknown = [p for i, _, p in parts if i == "unknown"]
         if unknown:
+            from .skills import SkillStore
+            skill_plan = SkillStore(self.rt).active_plan(objective.strip().rstrip("."))
+            if skill_plan:
+                return self.validate(skill_plan)
             if not self.rt.config.get("llm_planner") or not self.rt.secrets.get("GEMINI_API_KEY"):
                 raise PlanError(f"I don't have a plan for: {unknown[0]!r}. Rephrase it as one of the supported "
                                 "requests (see `sonu capabilities`), or switch on the LLM planner.")
