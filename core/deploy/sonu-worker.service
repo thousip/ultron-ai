@@ -1,0 +1,20 @@
+# systemd unit for a free Linux VM (e.g. an always-free cloud instance). Install:
+#   sudo cp sonu-worker.service /etc/systemd/system/ && sudo systemctl enable --now sonu-worker
+[Unit]
+Description=SONU Core worker
+After=network-online.target
+
+[Service]
+User=sonu
+WorkingDirectory=/opt/ultron/core
+EnvironmentFile=-/etc/sonu.env
+ExecStart=/usr/bin/python3 -m sonu worker
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/sonu/.sonu
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

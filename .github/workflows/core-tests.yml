@@ -1,0 +1,32 @@
+# Tests SONU Core (the Python agent runtime in core/). Separate from the APK build; touches no secrets.
+name: SONU Core tests
+
+on:
+  push:
+    paths: ["core/**", ".github/workflows/core-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Lint (pyflakes)
+        run: pip install pyflakes && cd core && python -m pyflakes sonu tests
+      - name: Unit, integration and crash-recovery tests (incl. live network tests)
+        env:
+          SONU_TEST_NETWORK: "1"
+        run: cd core && python -m unittest discover -s tests -v
+      - name: End-to-end CLI run
+        run: |
+          cd core
+          ./sonu.sh --home "$RUNNER_TEMP/sonu" init --project ci
+          ./sonu.sh --home "$RUNNER_TEMP/sonu" run "create a python script called hello that prints 'hello from CI' then commit with message 'ci'" --project ci
+          ./sonu.sh --home "$RUNNER_TEMP/sonu" audit -n 5
