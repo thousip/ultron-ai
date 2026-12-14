@@ -11,3 +11,11 @@ sh deploy/setup.sh                                   # once: checks, creates ~/.
 ```
 
 Docs: [../docs/sonu-core/](../docs/sonu-core/) (11 documents). Progress log: [PROGRESS.md](PROGRESS.md). Tests: `python3 -m unittest discover -s tests -v`.
+
+## Connect the ULTRON app (same phone)
+```sh
+sh deploy/start-api.sh --show-token   # once: paste this into ULTRON → Settings → SONU Core
+sh deploy/start-api.sh                # API + worker on http://127.0.0.1:8765 (Ctrl+C or SIGTERM stops both)
+```
+Then say "core: <task>" / "కోర్ పని <task>", "core status", "cancel the core task", "core history" or "check core".
+The app accepts only 127.0.0.1/localhost addresses and stores the token encrypted.

@@ -2,7 +2,7 @@
 
 A personal AI companion and Android launcher, built with Kotlin and Jetpack Compose.
 
-**Status:** v0.15 in testing: one checked app launcher (voice, taps, panels, plans) with Diagnostics → App launch, the new app category bar with folders, and agent status phases, on top of v0.14. Built, unit-tested, lint-clean; **NOT device-tested**. Start with `docs/PHONE-CHECKLIST-v0.15.md` and `docs/audits/SONU-APP-LAUNCH-AND-AUTONOMY-REPORT.md`.
+**Status:** v0.16 in testing. This adds the **SONU Core bridge**: the app sends tasks to the Python agent runtime (`core/`) running on the same phone (localhost only, encrypted token). It covers progress, voice results (English and Telugu), cancel, task history that survives restarts, and diagnostics. Built on top of v0.15. Unit-tested and live-tested against a real Core in CI; lint-clean. **Not device-tested yet.** Start with `docs/PHONE-CHECKLIST-v0.16.md`.
 
 ## Vision (short)
 
@@ -31,6 +31,7 @@ A personal AI companion and Android launcher, built with Kotlin and Jetpack Comp
 | `docs/IMPLEMENTATION-PLAN.md` | Code structure as built, safety levels per feature |
 | `docs/animation.md` | Character animation engine |
 | `docs/M1-test.md` … `docs/M10-test.md` | Phone test checklist for each milestone |
+| `docs/PHONE-CHECKLIST-v0.16.md` | Phone checklist for v0.16 (SONU Core bridge: setup + tests) |
 | `docs/PHONE-CHECKLIST-v0.15.md` | Phone checklist for v0.15 (launch repair + app library) |
 | `docs/PHONE-CHECKLIST-v0.14.md` | Phone checklist for v0.14 (SONU operator) |
 | `docs/PHONE-CHECKLIST-v0.13.md` | Phone checklist for v0.13 (phone control + agent layer) |

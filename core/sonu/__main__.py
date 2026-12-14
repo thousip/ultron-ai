@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 import threading
 
@@ -58,18 +59,31 @@ def cmd_worker(a):
 
 def cmd_serve(a):
     from .api import make_server
-    from .worker import Worker, install_signal_handlers
+    from .worker import Worker
     token = os.environ.get("SONU_API_TOKEN", "")
     srv = make_server(a.home, token, a.host, a.port, Logger(path=os.path.join(a.home, "sonu.log"), stream=None))
+    w, wt = None, None
     if a.with_worker:
         w = Worker(Runtime(home=a.home, logger=Logger(path=os.path.join(a.home, "sonu.log"), stream=None)))
-        install_signal_handlers(w)
-        threading.Thread(target=w.run, daemon=True).start()
+        wt = threading.Thread(target=w.run, daemon=True)
+        wt.start()
+
+    # SIGTERM/SIGINT stop BOTH the worker and the HTTP server (the worker's own handler alone left the server running).
+    # shutdown() must run on another thread: serve_forever() is on this one.
+    def _stop(signum, frame):
+        if w is not None:
+            w.stop.set()
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
     print(f"SONU API on http://{a.host}:{a.port}", file=sys.stderr)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    if w is not None:   # let the worker finish its current step (leases make an interrupted step safe anyway)
+        w.stop.set()
+        wt.join(timeout=10)
 
 
 def cmd_status(a):

@@ -128,6 +128,35 @@ class ApiTest(RtCase):
             make_server(self.tmp, "short", port=0)
 
 
+class ServeProcessTest(RtCase):
+    def test_sigterm_stops_server_and_worker(self):
+        """`sonu serve --with-worker` must exit on SIGTERM (Termux/systemd stop); it used to keep serving."""
+        import socket
+        with socket.socket() as sk:
+            sk.bind(("127.0.0.1", 0))
+            port = sk.getsockname()[1]
+        env = dict(os.environ, SONU_API_TOKEN="s" * 32)
+        child = subprocess.Popen([sys.executable, "-m", "sonu", "--home", self.tmp, "serve", "--with-worker", "--port", str(port)],
+                                 cwd=CORE, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.time() + 30
+            while time.time() < deadline:
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/health", timeout=2) as r:
+                        if r.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.2)
+            else:
+                self.fail("server never answered")
+            child.send_signal(signal.SIGTERM)
+            self.assertEqual(child.wait(15), 0)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(5)
+
+
 class SelfImprovementTest(RtCase):
     def _fail_shell(self, n):
         ctx = self.ctx("coding")

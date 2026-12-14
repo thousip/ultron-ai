@@ -135,3 +135,20 @@ Recovery point: tag `build19-baseline` (384d42f). Every stage: code → local un
 - One checked launcher for every path, Usage-events confirmation, "Tap to open" fallback, Diagnostics → App launch; matcher fixes; banking apps open on request.
 - App library: category bar, search, favourites, recent, folders (saved). Agent phase chip; Tasks panel shows plans.
 - CI #48 green (both APKs 9a3fe9c9, lint 0 errors). Local: 130 tests pass. **Not device-tested.**
+
+## 2026-12-14: SONU Core merged + Android bridge (v0.16)
+
+- Merged `overnight-autonomous-implementation` into main (merge commit d5a2b51, no conflicts, no `app/` files touched). Core tests: 54/54 before the merge.
+- **Bridge** (`app/.../sonucore/`, `actions/CoreRouter.kt`). The app sends tasks to SONU Core over the localhost HTTP API:
+  - submit with an idempotency key; progress polling (shown on screen); the verified result is spoken once (EN/TE)
+  - cancel; task history in an encrypted file
+  - restart recovery: unfinished tasks are followed again and finished ones are announced
+  - offline queue: kept while Core is off, dropped after 24 h
+  - diagnostics (Settings and "check core"); the token is stored with Keystore AES-GCM
+  - only 127.0.0.1/localhost is accepted; cleartext is allowed only to localhost (network_security_config)
+- Core fix: `serve --with-worker` ignored SIGTERM (the worker handler ate it). It now stops the server and the worker. Regression test added (55 tests). Added `deploy/start-api.sh` (makes a private token).
+- Tests:
+  - 15 bridge unit tests
+  - 2 live tests against a real Core server (CI starts Core before the Gradle tests)
+  - the same live tests also ran locally (JVM, kotlinc) against Core in proot Ubuntu
+- **Not done:** no on-device test yet → `docs/PHONE-CHECKLIST-v0.16.md`.
