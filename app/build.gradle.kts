@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciRunNumber          // grows with every build, so updates install
-        versionName = "0.15.$ciRunNumber"  // 0.15 = checked app launching everywhere + app library (category bar, folders) + agent phases (phone tests pending)
+        versionName = "0.16.$ciRunNumber"  // 0.16 = SONU Core bridge (Kotlin client for the Python agent runtime on this phone) on top of v0.15 (phone tests pending)
         buildConfigField("String", "COMMIT", "\"$ciCommit\"")
         // Vosk ships native code; keep only 64-bit ARM (the target OPPO phone; almost all phones since 2019) to keep the APK small.
         ndk { abiFilters += listOf("arm64-v8a") }

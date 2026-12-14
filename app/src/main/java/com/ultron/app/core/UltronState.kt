@@ -103,6 +103,11 @@ data class UiState(
     val chainRunning: Boolean = false,
     val onlineFirst: Boolean = true,
     val filesFolder: String? = null,
+    // SONU Core bridge
+    val coreUrl: String = com.ultron.app.sonucore.CoreRules.DEFAULT_URL,
+    val coreHasToken: Boolean = false,
+    val coreTasks: List<com.ultron.app.sonucore.CoreRules.Entry> = emptyList(),
+    val coreDiag: List<com.ultron.app.sonucore.CoreRules.Check> = emptyList(),
     val devRepo: String = com.ultron.app.features.DevRules.DEFAULT_REPO,   // Feature 10: name of the folder you picked
     val wakeSensitivity: com.ultron.app.wake.WakeWord.Sensitivity = com.ultron.app.wake.WakeWord.Sensitivity.NORMAL,
     val wakeModelReady: Boolean = false,

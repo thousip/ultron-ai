@@ -136,6 +136,10 @@ class Prefs(context: Context) {
     var devRepo: String
         get() = p.getString("dev_repo", null) ?: com.ultron.app.features.DevRules.DEFAULT_REPO
         set(v) = p.edit().putString("dev_repo", v).apply()
+    /** SONU Core bridge: the Core API address. Only this phone (127.0.0.1 / localhost) is ever accepted. */
+    var coreUrl: String
+        get() = p.getString("core_url", null) ?: com.ultron.app.sonucore.CoreRules.DEFAULT_URL
+        set(v) = p.edit().putString("core_url", v).apply()
     /** Feature 09: Wikipedia lookups allowed (only the spoken topic is sent). Off by default. */
     var onlineResearch: Boolean
         get() = p.getBoolean("online_research", false)

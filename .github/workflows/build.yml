@@ -48,6 +48,18 @@ jobs:
             exit 1
           fi
 
+      # The Android bridge's live tests (CoreLiveTest) talk to a REAL SONU Core server, started here with a one-off token.
+      - name: Start SONU Core for the bridge's live tests
+        run: |
+          TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+          echo "::add-mask::$TOKEN"
+          echo "SONU_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "SONU_CORE_URL=http://127.0.0.1:8765" >> "$GITHUB_ENV"
+          cd core
+          SONU_API_TOKEN="$TOKEN" nohup python3 -m sonu --home "$RUNNER_TEMP/sonu-home" serve --with-worker > "$RUNNER_TEMP/sonu-serve.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/v1/health && exit 0; sleep 1; done
+          echo "::error::SONU Core did not start"; cat "$RUNNER_TEMP/sonu-serve.log"; exit 1
+
       - name: Build the APK
         env:
           ULTRON_KEYSTORE_PASSWORD: ${{ secrets.ULTRON_KEYSTORE_PASSWORD }}
@@ -69,6 +81,15 @@ jobs:
         with:
           name: lint-report
           path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: ignore
           retention-days: 30
 
@@ -116,6 +137,13 @@ jobs:
             echo "- Signing: ${SIGNING}"
             echo "- Certificate SHA-256 starts with: \`${CERT:0:8}\` (ULTRON key = \`9a3fe9c9\`)"
             echo "- Commit: ${GITHUB_SHA::7}"
+            R=app/build/test-results/testDebugUnitTest
+            if [ -d "$R" ]; then
+              sum() { cat $R/TEST-*.xml | grep -o "<testsuite [^>]*" | grep -o " $1=\"[0-9]*\"" | grep -o "[0-9]*" | awk "{s+=\$1} END {print s+0}"; }
+              echo "- Unit tests: $(sum tests) run, $(sum failures) failures, $(sum errors) errors, $(sum skipped) skipped"
+              L=$R/TEST-com.ultron.app.sonucore.CoreLiveTest.xml
+              [ -f "$L" ] && echo "- SONU Core live bridge tests (against a running Core): $(grep -o '<testsuite [^>]*' $L | grep -o ' \(tests\|failures\|skipped\)="[0-9]*"' | tr -d '\n')"
+            fi
             X=app/build/reports/lint-results-debug.xml
             if [ -f "$X" ]; then
               echo "- Lint: $(grep -c 'severity="Error"' $X) errors, $(grep -c 'severity="Warning"' $X) warnings (artifact **lint-report**)"

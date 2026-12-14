@@ -11,6 +11,8 @@ object CommandRouter {
         if (t.isEmpty()) return null
         FeatureRouter.control(t)?.let { return it }
         FeatureRouter.routines(t)?.let { return it }
+        // SONU Core first: its objectives may contain "and"/"then", which must not be split into phone-command chains.
+        CoreRouter.parse(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }
         AliasRules.parse(t)?.let { return it }
         // YouTube "search X and play the 2nd result" before GoalRouter (which would only open the results).
         OperatorRouter.youtube(t)?.let { return if (SafetyGate.level(it) == SafetyGate.Level.BLOCKED) Command.Blocked("private data") else it }

@@ -137,6 +137,15 @@ sealed interface Command {
     /** Save a task for Claude Code and open Android's share sheet with it. */
     data class DevTask(val text: String) : Command
 
+    // ----- SONU Core bridge: hand an objective to the Python agent runtime running on this phone (localhost only) -----
+    /** "core: research the Godavari river" — sends the objective to SONU Core and reports progress and the verified result. */
+    data class CoreRun(val objective: String) : Command
+    data object CoreStatus : Command
+    data object CoreCancel : Command
+    data object CoreHistory : Command
+    /** Connection diagnostics: address, server up, token saved, token accepted. */
+    data object CoreCheck : Command
+
     // ----- Web researcher (Feature 09): Wikipedia, only with your "online research" switch -----
     data class Research(val topic: String) : Command
 

@@ -293,6 +293,35 @@ fun SettingsScreen(
             onClick = { vm.setOnlineResearch(!ui.onlineResearch) },
         )
 
+        Section("SONU Core · agent runtime on this phone")
+        Info("SONU Core is ULTRON's Python agent runtime. Run it in Termux on this phone:  SONU_API_TOKEN=<token> ./sonu.sh serve --with-worker  " +
+            "(in the core folder). Then say \"core: <task>\" (e.g. \"core: research Godavari river\") or Telugu \"కోర్ పని <task>\". " +
+            "Also: \"core status\", \"cancel the core task\", \"core history\", \"check core\". ULTRON talks to Core only on this phone " +
+            "(127.0.0.1); the token is stored encrypted and is sent nowhere else. Tasks are remembered across restarts.")
+        var coreUrlText by remember(ui.coreUrl) { mutableStateOf(ui.coreUrl) }
+        OutlinedTextField(value = coreUrlText, onValueChange = { coreUrlText = it.trim() }, singleLine = true,
+            label = { Text("Core address (this phone only)") }, modifier = Modifier.fillMaxWidth())
+        if (coreUrlText != ui.coreUrl) Chip("Save address", false) { vm.setCoreUrl(coreUrlText) }
+        var coreTokenText by remember { mutableStateOf("") }
+        OutlinedTextField(value = coreTokenText, onValueChange = { coreTokenText = it.trim() }, singleLine = true,
+            label = { Text(if (ui.coreHasToken) "Access token saved · paste to replace" else "SONU_API_TOKEN") },
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (coreTokenText.isNotEmpty()) Chip("Save token", false) { vm.saveCoreToken(coreTokenText); coreTokenText = "" }
+            if (ui.coreHasToken) Chip("Delete token", false) { vm.deleteCoreToken() }
+            Chip("Test connection", false) { vm.coreCheck(speak = false) }
+        }
+        ui.coreDiag.forEach { Info((if (it.ok) "✓ " else "✗ ") + it.name + " — " + it.detail) }
+        if (ui.coreTasks.isNotEmpty()) {
+            Info("Recent Core tasks (newest first):")
+            ui.coreTasks.takeLast(8).reversed().forEach { e ->
+                val line = "\"${e.objective.take(60)}\" · " + com.ultron.app.sonucore.CoreRules.statusWord(e.status, false) +
+                    (if (!e.finished && e.progress.isNotEmpty()) " · ${e.progress}" else "")
+                if (e.finished) Info(line) else Item("$line  · tap to cancel", onClick = { vm.coreCancel(key = e.key) })
+            }
+            Chip("Clear finished tasks", false) { vm.clearCoreHistory() }
+        }
+
         Section("Coding partner")
         Info("Say \"build status\", \"latest commit\", \"open issues\", \"watch the build\" — ULTRON reads PUBLIC GitHub info for the " +
             "repository below (no token is stored in the app). \"Explain this error …\" / \"write tests for …\" use Cloud AI (only that text). " +

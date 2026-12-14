@@ -138,6 +138,10 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
     private val agents = com.ultron.app.agents.AgentScheduler()
     private var agentLoop: Job? = null
 
+    // SONU Core bridge (declared before init: Kotlin runs initializers in order)
+    private val coreStore = com.ultron.app.sonucore.CoreStore(app)
+    private var coreLoop: Job? = null
+
     init {
         actions.onLaunched = { pkg -> viewModelScope.launch { saveLibrary(com.ultron.app.apps.AppLibraryRules.opened(_ui.value.library, pkg)) } }
         loadApps()
@@ -161,6 +165,9 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         refreshMemories()
+        // SONU Core: load the task history and resume following unfinished tasks (restart recovery).
+        _ui.update { it.copy(coreUrl = prefs.coreUrl, coreHasToken = coreStore.hasToken(), coreTasks = coreStore.load()) }
+        ensureCoreLoop()
         _ui.update { it.copy(backupHasKey = it.backupKind?.let { k -> secrets.hasKey(k.secretName) } ?: false) }
         // Diagnostics: refresh the in-memory log on screen while Settings is open.
         viewModelScope.launch {
@@ -373,6 +380,11 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             is Command.Translate -> translate(cmd, userTe)
             is Command.DevAsk -> devAsk(cmd.text, userTe)
             is Command.DevTask -> devTask(cmd.text, userTe)
+            is Command.CoreRun -> coreRun(cmd.objective, userTe)
+            Command.CoreStatus -> coreStatus(userTe)
+            Command.CoreCancel -> coreCancel(userTe)
+            Command.CoreHistory -> respond(com.ultron.app.sonucore.CoreRules.historyText(_ui.value.coreTasks, userTe), userTe, CharacterState.EXPLAINING, ReplyCategory.INFO)
+            Command.CoreCheck -> coreCheck(userTe)
             Command.DevWatchBuild -> watchBuild(userTe)
             is Command.PickReply -> {
                 val d = replyDraft
@@ -1247,6 +1259,200 @@ class UltronViewModel(app: Application) : AndroidViewModel(app) {
             }
             respond("I stopped watching after 20 minutes; the build still hasn't finished.", false, CharacterState.EXPLAINING, ReplyCategory.INFO)
         }
+    }
+
+    // ---------- SONU Core bridge (Python agent runtime on this phone, localhost API) ----------
+    private fun coreClient() = com.ultron.app.sonucore.CoreClient(prefs.coreUrl, { coreStore.token() })
+
+    /** Replaces one history entry (by key) on the main thread and saves the list; history survives restarts. */
+    private fun coreUpdate(key: String, f: (com.ultron.app.sonucore.CoreRules.Entry) -> com.ultron.app.sonucore.CoreRules.Entry) {
+        val list = _ui.value.coreTasks.map { if (it.key == key) f(it) else it }
+        _ui.update { it.copy(coreTasks = list) }
+        coreStore.save(list)
+    }
+
+    private fun coreLatestActive() = _ui.value.coreTasks.lastOrNull { !it.finished }
+
+    private fun coreRun(objective: String, te: Boolean) {
+        val now = System.currentTimeMillis()
+        val e = com.ultron.app.sonucore.CoreRules.Entry(com.ultron.app.sonucore.CoreRules.newKey(now), objective, te, now)
+        val list = (_ui.value.coreTasks + e).takeLast(com.ultron.app.sonucore.CoreRules.MAX_HISTORY)
+        _ui.update { it.copy(coreTasks = list, state = CharacterState.WORKING) }
+        coreStore.save(list)
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { coreSubmit(e) }
+            when (r) {
+                is com.ultron.app.sonucore.CoreResult.Ok -> {
+                    coreUpdate(e.key) { it.copy(taskId = r.value, status = "planning", updatedAt = System.currentTimeMillis()) }
+                    respond(if (te) "SONU Core కి పంపాను. పూర్తయ్యాక చెబుతాను." else "Sent to SONU Core. I'll tell you when it's done.",
+                        te, CharacterState.WORKING, ReplyCategory.ACTION_DONE)
+                }
+                is com.ultron.app.sonucore.CoreResult.Err -> when (r.kind) {
+                    // Core is off or busy: keep the task and send it when Core is back (same idempotency key, no duplicates).
+                    com.ultron.app.sonucore.CoreErr.NOT_RUNNING, com.ultron.app.sonucore.CoreErr.TIMEOUT -> respond(
+                        com.ultron.app.sonucore.CoreRules.errText(r.kind, te) + (if (te) " పని దాచాను; Core వచ్చాక పంపుతాను (\"కోర్ పని ఆపు\" తో రద్దు)." else " I kept the task and will send it when Core is back (say \"cancel the core task\" to drop it)."),
+                        te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+                    else -> {
+                        val msg = com.ultron.app.sonucore.CoreRules.errText(r.kind, te, r.detail)
+                        coreUpdate(e.key) { it.copy(status = "failed", reply = msg, announced = true, updatedAt = System.currentTimeMillis()) }
+                        respond(msg, te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+                    }
+                }
+            }
+            ensureCoreLoop()
+        }
+    }
+
+    /** Blocking. Makes sure the app's project exists, then submits with the entry's key as idempotency key. */
+    private fun coreSubmit(e: com.ultron.app.sonucore.CoreRules.Entry): com.ultron.app.sonucore.CoreResult<String> {
+        val c = coreClient()
+        val p = c.ensureProject(com.ultron.app.sonucore.CoreRules.PROJECT)
+        if (p is com.ultron.app.sonucore.CoreResult.Err) { DiagLog.add(DiagLog.Cat.CORE, "project: ${p.kind}"); return p }
+        val r = c.submit(com.ultron.app.sonucore.CoreRules.PROJECT, e.objective, e.key)
+        DiagLog.add(DiagLog.Cat.CORE, "submit ${e.key}: " + if (r is com.ultron.app.sonucore.CoreResult.Ok) "task ${r.value}" else (r as com.ultron.app.sonucore.CoreResult.Err).kind.name)
+        return r
+    }
+
+    /**
+     * One loop follows every unfinished task: sends tasks kept while Core was off, polls progress (shown on screen),
+     * and speaks each verified result once. Started on demand and at app start (restart recovery); ends when all are finished.
+     */
+    private fun ensureCoreLoop() {
+        if (coreLoop?.isActive == true) return
+        if (_ui.value.coreTasks.none { !it.finished || !it.announced }) return
+        coreLoop = viewModelScope.launch {
+            var reachable = true
+            while (true) {
+                val pending = _ui.value.coreTasks.filter { !it.finished || !it.announced }
+                if (pending.isEmpty()) break
+                val now = System.currentTimeMillis()
+                for (e in pending) {
+                    val cur = _ui.value.coreTasks.firstOrNull { it.key == e.key } ?: continue
+                    if (cur.finished) { coreAnnounce(cur); continue }
+                    val expired = com.ultron.app.sonucore.CoreRules.expire(cur, now)
+                    if (expired.finished) { coreUpdate(cur.key) { expired }; coreAnnounce(expired); continue }
+                    if (cur.taskId == null) {
+                        if (cur.status == "cancelled") continue
+                        when (val r = withContext(Dispatchers.IO) { coreSubmit(cur) }) {
+                            is com.ultron.app.sonucore.CoreResult.Ok -> { reachable = true; coreUpdate(cur.key) { it.copy(taskId = r.value, status = "planning") }
+                                showMessage(if (cur.te) "SONU Core కి దాచిన పని పంపాను." else "SONU Core is back: sent the kept task.") }
+                            is com.ultron.app.sonucore.CoreResult.Err -> reachable = r.kind != com.ultron.app.sonucore.CoreErr.NOT_RUNNING && r.kind != com.ultron.app.sonucore.CoreErr.TIMEOUT
+                        }
+                        continue
+                    }
+                    when (val r = withContext(Dispatchers.IO) { coreClient().task(cur.taskId) }) {
+                        is com.ultron.app.sonucore.CoreResult.Ok -> {
+                            reachable = true
+                            val next = com.ultron.app.sonucore.CoreRules.merge(cur, r.value, System.currentTimeMillis())
+                            if (next.status != cur.status || next.progress != cur.progress) {
+                                coreUpdate(cur.key) { next }
+                                if (!next.finished) showMessage(next.progress)
+                            }
+                            if (next.finished) coreAnnounce(next)
+                        }
+                        is com.ultron.app.sonucore.CoreResult.Err -> when (r.kind) {
+                            com.ultron.app.sonucore.CoreErr.NOT_FOUND -> {
+                                val msg = if (cur.te) "SONU Core కి ఈ పని ఇక తెలియదు." else "SONU Core no longer knows this task (its database was reset?)."
+                                coreUpdate(cur.key) { it.copy(status = "failed", reply = msg, updatedAt = System.currentTimeMillis()) }
+                            }
+                            com.ultron.app.sonucore.CoreErr.NOT_RUNNING, com.ultron.app.sonucore.CoreErr.TIMEOUT -> reachable = false
+                            else -> DiagLog.add(DiagLog.Cat.CORE, "poll ${cur.taskId}: ${r.kind}")
+                        }
+                    }
+                }
+                val running = _ui.value.coreTasks.any { !it.finished && it.taskId != null }
+                delay(com.ultron.app.sonucore.CoreRules.pollDelayMs(reachable, running))
+            }
+        }
+    }
+
+    /** Speaks a finished task's result exactly once (also after a restart, if it finished while ULTRON was closed). */
+    private fun coreAnnounce(e: com.ultron.app.sonucore.CoreRules.Entry) {
+        if (e.announced) return
+        coreUpdate(e.key) { it.copy(announced = true) }
+        val ok = e.status == "succeeded"
+        respond(e.reply.ifEmpty { com.ultron.app.sonucore.CoreRules.statusWord(e.status, e.te) }, e.te,
+            if (ok) CharacterState.SUCCESS else if (e.status == "cancelled") CharacterState.EXPLAINING else CharacterState.ERROR,
+            if (ok) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED)
+    }
+
+    private fun coreStatus(te: Boolean) {
+        val e = coreLatestActive() ?: _ui.value.coreTasks.lastOrNull()
+            ?: return respond(com.ultron.app.sonucore.CoreRules.historyText(emptyList(), te), te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        if (e.finished) return respond(e.reply.ifEmpty { com.ultron.app.sonucore.CoreRules.statusWord(e.status, te) }, te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        val id = e.taskId ?: return respond("\"${e.objective.take(60)}\": " + com.ultron.app.sonucore.CoreRules.statusWord(e.status, te), te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        viewModelScope.launch {
+            when (val r = withContext(Dispatchers.IO) { coreClient().task(id) }) {
+                is com.ultron.app.sonucore.CoreResult.Ok -> respond(com.ultron.app.sonucore.CoreRules.progressText(r.value, te), te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+                is com.ultron.app.sonucore.CoreResult.Err -> respond(com.ultron.app.sonucore.CoreRules.errText(r.kind, te, r.detail), te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+            }
+            ensureCoreLoop()
+        }
+    }
+
+    /** Cancels the latest unfinished task, or the one with [key] (Settings list). */
+    fun coreCancel(te: Boolean = _ui.value.lang == VoiceLang.TELUGU, key: String? = null) {
+        val e = (if (key != null) _ui.value.coreTasks.firstOrNull { it.key == key } else coreLatestActive())?.takeIf { !it.finished }
+            ?: return respond(if (te) "రద్దు చేయడానికి నడుస్తున్న Core పని లేదు." else "There's no running SONU Core task to cancel.", te, CharacterState.EXPLAINING, ReplyCategory.INFO)
+        val done = if (te) "SONU Core పని రద్దు చేశాను." else "Cancelled the SONU Core task."
+        val id = e.taskId
+        if (id == null) {
+            coreUpdate(e.key) { it.copy(status = "cancelled", reply = done, announced = true, updatedAt = System.currentTimeMillis()) }
+            return respond(done, te, CharacterState.SUCCESS, ReplyCategory.ACTION_DONE)
+        }
+        viewModelScope.launch {
+            when (val r = withContext(Dispatchers.IO) { coreClient().cancel(id) }) {
+                is com.ultron.app.sonucore.CoreResult.Ok -> {
+                    if (r.value) coreUpdate(e.key) { it.copy(status = "cancelled", reply = done, announced = true, updatedAt = System.currentTimeMillis()) }
+                    respond(if (r.value) done else if (te) "ఆ పని అప్పటికే ముగిసింది." else "That task had already finished.", te,
+                        if (r.value) CharacterState.SUCCESS else CharacterState.EXPLAINING, ReplyCategory.ACTION_DONE)
+                }
+                is com.ultron.app.sonucore.CoreResult.Err -> respond(com.ultron.app.sonucore.CoreRules.errText(r.kind, te, r.detail), te, CharacterState.ERROR, ReplyCategory.ACTION_FAILED)
+            }
+            ensureCoreLoop()
+        }
+    }
+
+    /** Connection diagnostics (voice "check core" and the Settings button). Results also go to Diagnostics → SONU Core. */
+    fun coreCheck(te: Boolean = _ui.value.lang == VoiceLang.TELUGU, speak: Boolean = true) {
+        viewModelScope.launch {
+            val checks = withContext(Dispatchers.IO) { coreClient().diagnose() }
+            checks.forEach { DiagLog.add(DiagLog.Cat.CORE, (if (it.ok) "✓ " else "✗ ") + it.name + ": " + it.detail) }
+            _ui.update { it.copy(coreDiag = checks) }
+            val text = com.ultron.app.sonucore.CoreRules.diagText(checks, te)
+            if (speak) respond(text, te, if (checks.all { it.ok }) CharacterState.SUCCESS else CharacterState.ERROR,
+                if (checks.all { it.ok }) ReplyCategory.ACTION_DONE else ReplyCategory.ACTION_FAILED) else showMessage(text)
+            if (checks.all { it.ok }) ensureCoreLoop()
+        }
+    }
+
+    fun setCoreUrl(u: String) {
+        val n = com.ultron.app.sonucore.CoreRules.normalizeUrl(u)
+            ?: return showMessage("Only this phone is allowed: http://127.0.0.1:<port> (or localhost).")
+        prefs.coreUrl = n
+        _ui.update { it.copy(coreUrl = n, coreDiag = emptyList()) }
+        showMessage("SONU Core address: $n")
+    }
+
+    fun saveCoreToken(t: String) {
+        val tok = t.trim()
+        if (tok.length < 24) return showMessage("That token is too short. SONU Core tokens have at least 24 characters.")
+        val ok = coreStore.saveToken(tok)
+        _ui.update { it.copy(coreHasToken = coreStore.hasToken(), coreDiag = emptyList()) }
+        showMessage(if (ok) "SONU Core token saved (encrypted on this phone)." else "Couldn't save the token.")
+        if (ok) coreCheck(speak = false)
+    }
+
+    fun deleteCoreToken() {
+        coreStore.deleteToken()
+        _ui.update { it.copy(coreHasToken = false, coreDiag = emptyList()) }
+        showMessage("SONU Core token deleted.")
+    }
+
+    fun clearCoreHistory() {
+        val keep = _ui.value.coreTasks.filter { !it.finished }
+        _ui.update { it.copy(coreTasks = keep) }
+        coreStore.save(keep)
     }
 
     fun setDevRepo(r: String) {

@@ -29,6 +29,8 @@ object SafetyGate {
         is Command.ProjectItem -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
         is Command.DevAsk -> if (isSensitiveText(c.text) || com.ultron.app.diag.DiagLog.redact(c.text) != c.text) Level.BLOCKED else Level.SAFE
         is Command.DevTask -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
+        // An objective for SONU Core must never carry passwords/OTPs/card numbers, nor ask for payments or banking.
+        is Command.CoreRun -> if (isSensitiveText(c.objective) || isBlockedRequest(c.objective)) Level.BLOCKED else Level.SAFE
         is Command.Research -> if (isSensitiveText(c.topic)) Level.BLOCKED else Level.SAFE
         is Command.Compose -> if (isSensitiveText(c.topic)) Level.BLOCKED else Level.SAFE
         is Command.Translate -> if (isSensitiveText(c.text)) Level.BLOCKED else Level.SAFE
